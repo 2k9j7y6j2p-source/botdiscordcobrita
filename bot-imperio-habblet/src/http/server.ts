@@ -104,6 +104,12 @@ export function validateSettings(form: URLSearchParams, directory: DirectoryData
         values[def.key] = list.join(',');
         break;
       }
+      case 'channels': {
+        const list = [...new Set(form.getAll(def.key))];
+        if (list.some((id) => !textChannels.has(id))) errors[def.key] = 'Canal inválido.';
+        values[def.key] = list.join(',');
+        break;
+      }
       case 'categories': {
         const list = [...new Set(form.getAll(def.key))];
         if (list.some((id) => !categories.has(id))) errors[def.key] = 'Categoria inválida.';

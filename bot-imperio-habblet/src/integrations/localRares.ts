@@ -126,6 +126,15 @@ function categoryLabel(rare: CatalogRare): string | undefined {
  * As imagens de images.habblet.city não abrem no Discord (o Habblet bloqueia acessos automáticos).
  * Com um endereço próprio, por exemplo "https://imperiohabblet.com/icones/{codigo}.png", o bot usa esse.
  */
+/**
+ * Nome do ficheiro da foto de um raro, sem extensão. As variantes de cor têm `*` no código
+ * (`rare_fan*3`), que passa a `__` (`rare_fan__3`). Códigos com outros símbolos não têm foto local.
+ */
+export function imageFileBase(codigo: string): string | undefined {
+  const base = codigo.replace(/\*/g, '__');
+  return /^[\w.-]+$/.test(base) ? base : undefined;
+}
+
 export function imageFor(rare: CatalogRare, template?: string): string | undefined {
   if (template) return safeUrl(template.replaceAll('{codigo}', encodeURIComponent(rare.codigo)));
   return rare.imagem ?? undefined;
@@ -204,8 +213,9 @@ export class LocalRareSource implements RareProvider {
     // Uma foto na pasta do bot tem prioridade: vai como anexo e abre sempre no Discord.
     if (this.imageDir) {
       for (const ext of ['png', 'gif', 'jpg', 'webp']) {
-        const file = join(this.imageDir, `${rare.codigo}.${ext}`);
-        if (/^[\w.-]+$/.test(rare.codigo) && existsSync(file)) return { ...result, image_file: file };
+        const base = imageFileBase(rare.codigo);
+        const file = base && join(this.imageDir, `${base}.${ext}`);
+        if (file && existsSync(file)) return { ...result, image_file: file };
       }
     }
     return result;

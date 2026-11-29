@@ -20,8 +20,13 @@ import { buildServer } from './http/server.js';
 import type { DirectoryData } from './http/views.js';
 import { handleInteraction } from './interactions.js';
 import { HabbletClient } from './integrations/habblet.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { handleRoomMessage } from './features/roomReader.js';
+import { iniciarReconhecedor } from './features/inventoryWorker.js';
 import { HttpSiteApi, RareCatalog } from './integrations/site.js';
-import { LocalRareSource } from './integrations/localRares.js';
+import { LocalRareSource, readCatalogFile } from './integrations/localRares.js';
+import { sincronizarCatalogo } from './features/prices.js';
+import { statSync } from 'node:fs';
 import { Settings } from './settings.js';
 
 const RARES_SYNC_MS = 5 * 60_000;
@@ -45,6 +50,8 @@ async function main(): Promise<void> {
     rares,
     // Com o ficheiro, a lista de nomes é relida a cada minuto para apanhar raros novos depressa.
     catalog: rares ? new RareCatalog(rares, env.RARES_SOURCE === 'arquivo' ? 60_000 : 10 * 60_000) : null,
+    visao: env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }) : null,
+    icones: env.NOVAS_FERRAMENTAS && env.ANTHROPIC_API_KEY ? iniciarReconhecedor('./catalogo/icones') : null,
     habblet: new HabbletClient({
       newsUrl: env.HABBLET_NEWS_URL,
       profileUrl: env.HABBLET_PROFILE_URL,
@@ -114,6 +121,8 @@ async function main(): Promise<void> {
   client.once(Events.ClientReady, (ready) => {
     void (async () => {
       console.info(`Ligado como ${ready.user.tag}`);
+      // Carrega já os raros, para o autocomplete do /procurar-raro não começar vazio.
+      void ctx.catalog?.all().catch(() => undefined);
       // Cada etapa falha sozinha: um site em baixo não pode impedir o painel de abrir.
       if (env.REGISTER_COMMANDS) await guarded('commands', 'Falha ao registar os comandos', () => registerCommands(env));
       else console.info('Modo silencioso: comandos não registados neste servidor.');
@@ -129,6 +138,18 @@ async function main(): Promise<void> {
         db.prepare('DELETE FROM webhook_events WHERE received_at < ?').run(Date.now() - EVENT_RETENTION_MS);
         expireChallenges(ctx);
       });
+      if (env.NOVAS_FERRAMENTAS && env.RARES_SOURCE === 'arquivo') {
+        // Raros novos e valores mudados no catalogo/raros.json entram na tabela de preços (/preco).
+        let mtime = -1;
+        const precos = every(60_000, 'precos-catalogo', 'Falha ao levar o catálogo para a tabela de preços', async () => {
+          const now = statSync(env.RARES_FILE).mtimeMs;
+          if (now === mtime) return;
+          const r = sincronizarCatalogo(db, readCatalogFile(env.RARES_FILE).raros);
+          mtime = now;
+          if (r.novos || r.atualizados) console.info(`Tabela de preços: ${r.novos} itens novos, ${r.atualizados} valores atualizados pelo catálogo`);
+        });
+        await precos();
+      }
       // A primeira sincronização corre antes de abrir o webhook, para os raros antigos ficarem como vistos.
       await rares();
       await news();
@@ -162,6 +183,7 @@ async function main(): Promise<void> {
   });
   client.on(Events.MessageCreate, (message) => {
     if (message.inGuild() && inGuild(message.guildId)) void guarded('verify-message', 'Falha ao processar um pedido de verificação', () => handleVerificationMessage(ctx, message));
+    if (env.NOVAS_FERRAMENTAS && message.inGuild() && inGuild(message.guildId)) void guarded('room-reader', 'Falha ao ler o print de um quarto', () => handleRoomMessage(ctx, message));
   });
   client.on(Events.ChannelDelete, (channel) => void guarded('channel-delete', 'Falha ao tratar um canal eliminado', () => handleChannelDeleted(ctx, channel)));
   client.on(Events.Error, (err) => console.error('[discord]', err));

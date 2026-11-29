@@ -101,6 +101,41 @@ describe('sincronização com o canal de Notícias', () => {
     expect(h.audit.error).toHaveBeenCalledTimes(2);
   });
 
+  it('publica em todos os canais de "Notícias do X"; um canal com erro não trava os outros', async () => {
+    const geral = fakeChannel('geral');
+    const twitter = fakeChannel('twitter');
+    (twitter as any).name = 'twitter';
+    const h = fakeContext({ channels: [geral, twitter] });
+    h.settings.setMany({ news_channel_id: 'noticias', x_news_channel_ids: 'geral,twitter' });
+    const posts = [[post('10')], [post('11')], [post('12')]];
+    const client = { user: vi.fn(async () => ({ id: '1', name: 'Habblet' })), latestPosts: vi.fn(async () => posts.shift() ?? []) };
+    const source = { client, username: 'MeuHabblet' };
+    await syncXNews(h.ctx, source);
+    await syncXNews(h.ctx, source);
+    expect(geral.send).toHaveBeenCalledOnce();
+    expect(twitter.send).toHaveBeenCalledOnce();
+    // O canal twitter falha: o post sai na mesma no chat geral e não se repete depois.
+    twitter.send.mockRejectedValueOnce(new Error('sem permissão'));
+    await syncXNews(h.ctx, source);
+    expect(geral.send).toHaveBeenCalledTimes(2);
+    expect(h.audit.error).toHaveBeenCalledOnce();
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM news_seen WHERE news_id = 'x:12'").get()).toEqual({ n: 1 });
+  });
+
+  it('se nenhum canal aceitar o post, ele fica por publicar e volta a ser tentado', async () => {
+    const geral = fakeChannel('geral');
+    const h = fakeContext({ channels: [geral] });
+    h.settings.setMany({ x_news_channel_ids: 'geral' });
+    const posts = [[post('10')], [post('11')], [post('11')]];
+    const client = { user: vi.fn(async () => ({ id: '1', name: 'Habblet' })), latestPosts: vi.fn(async (_i: string, _u: string, since?: string) => posts.shift() ?? []) };
+    const source = { client, username: 'MeuHabblet' };
+    await syncXNews(h.ctx, source);
+    geral.send.mockRejectedValueOnce(new Error('fora do ar'));
+    await expect(syncXNews(h.ctx, source)).rejects.toThrow('fora do ar');
+    await syncXNews(h.ctx, source);
+    expect(geral.sent.map((m: any) => m.embeds[0].toJSON().description)).toEqual(['post 11']);
+  });
+
   it('sem token ou sem canal não faz nada', async () => {
     const h = setup([[post('10')]]);
     await syncXNews(h.ctx, null);

@@ -1,6 +1,6 @@
 import type { Db } from './db.js';
 
-export type SettingKind = 'channel' | 'category' | 'categories' | 'role' | 'roles' | 'text' | 'textarea' | 'url' | 'color' | 'toggle' | 'number';
+export type SettingKind = 'channel' | 'channels' | 'category' | 'categories' | 'role' | 'roles' | 'text' | 'textarea' | 'url' | 'color' | 'toggle' | 'number';
 
 export interface SettingDef {
   key: string;
@@ -18,6 +18,7 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'welcome_channel_id', group: 'Canais', label: 'Boas-vindas', kind: 'channel', default: '' },
   { key: 'verification_channel_id', group: 'Canais', label: 'Verificação', kind: 'channel', default: '' },
   { key: 'news_channel_id', group: 'Canais', label: 'Notícias', kind: 'channel', default: '' },
+  { key: 'x_news_channel_ids', group: 'Canais', label: 'Notícias do X (Twitter)', help: 'Cada post do X é publicado em todos os canais marcados. Nenhum marcado: vai para o canal de Notícias.', kind: 'channels', default: '' },
   { key: 'possible_rares_channel_id', group: 'Canais', label: 'Possíveis Raros', kind: 'channel', default: '' },
   { key: 'logs_channel_id', group: 'Canais', label: 'Logs privados', kind: 'channel', default: '' },
   { key: 'transcripts_channel_id', group: 'Canais', label: 'Transcripts dos tickets', kind: 'channel', default: '' },
@@ -26,6 +27,8 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'verification_category_id', group: 'Canais', label: 'Categoria dos tickets de verificação', help: 'Vazio usa a categoria dos tickets.', kind: 'category', default: '' },
   { key: 'ranking_channel_id', group: 'Canais', label: 'Rankings do site', help: 'Painéis atualizados a cada 5 minutos com os números do site.', kind: 'channel', default: '' },
   { key: 'team_ranking_channel_id', group: 'Canais', label: 'Ranking da equipe', kind: 'channel', default: '' },
+  { key: 'room_reader_channel_id', group: 'Canais', label: 'Avaliação por print', help: 'Os membros enviam aqui o print do inventário e o bot responde com os raros e o valor (IA).', kind: 'channel', default: '' },
+  { key: 'evaluation_channel_id', group: 'Canais', label: 'Avaliações de inventário', help: 'Onde chegam os pedidos do /avaliar_manual. De preferência um canal só da staff.', kind: 'channel', default: '' },
   { key: 'member_log_channel_id', group: 'Canais', label: 'Entradas e saídas', help: 'Registo de quem entra e sai, com aviso de contas recentes. Opcional.', kind: 'channel', default: '' },
 
   { key: 'verified_role_ids', group: 'Cargos', label: 'Cargos atribuídos na aprovação', help: 'Por exemplo, Membro e Verificado.', kind: 'roles', default: '' },
@@ -37,6 +40,8 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'team_role_ids', group: 'Cargos', label: 'Equipe (quem pode receber pontos)', kind: 'roles', default: '' },
   { key: 'team_points_role_ids', group: 'Cargos', label: 'Quem pode dar pontos à equipe', help: 'Vazio usa a Staff (geral). Ninguém pode dar pontos a si próprio.', kind: 'roles', default: '' },
   { key: 'ranking_reset_role_ids', group: 'Cargos', label: 'Quem pode reiniciar o ranking da equipe', help: 'Vazio: só administradores.', kind: 'roles', default: '' },
+  { key: 'trust_role_id', group: 'Cargos', label: 'Cargo de confiança nas trocas', help: 'Dado automaticamente a quem atinge o número de trocas abaixo. Nunca é retirado pelo bot.', kind: 'role', default: '' },
+  { key: 'trades_for_trust', group: 'Cargos', label: 'Trocas para o cargo de confiança', kind: 'number', default: '5', min: 1, max: 1000 },
   { key: 'possible_rares_mention_role_id', group: 'Cargos', label: 'Cargo a mencionar em novos raros', help: 'Opcional.', kind: 'role', default: '' },
 
   { key: 'welcome_title', group: 'Boas-vindas', label: 'Título', kind: 'text', default: 'Bem-vindo(a) ao Império Habblet!', max: 256 },

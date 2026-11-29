@@ -1,7 +1,8 @@
 /**
- * Publica no canal de Notícias os últimos N posts de cada conta do X e marca-os como publicados,
+ * Publica nos canais de notícias do X os últimos N posts de cada conta do X e marca-os como publicados,
  * para o bot não os repetir depois.
  *   npx tsx --env-file=.env --env-file=.env.oficial scripts/repostar-x.ts 3
+ * Com --repetir, publica também os que já tinham saído (por exemplo, depois de mudar os canais).
  */
 import { REST, Routes, type RESTPostAPIChannelMessageJSONBody } from 'discord.js';
 import { getMeta, openDb, setMeta } from '../src/db.js';
@@ -10,12 +11,14 @@ import { XClient, type XPost } from '../src/integrations/x.js';
 import { Settings } from '../src/settings.js';
 
 const count = Number(process.argv[2] ?? 3);
+const repetir = process.argv.includes('--repetir');
 const env = process.env;
 if (!env.X_BEARER_TOKEN || !env.DISCORD_TOKEN || !env.DATABASE_PATH) throw new Error('Falta X_BEARER_TOKEN, DISCORD_TOKEN ou DATABASE_PATH');
 const db = openDb(env.DATABASE_PATH);
 const settings = new Settings(db);
-const channelId = settings.get('news_channel_id');
-if (!channelId) throw new Error('O canal de Notícias não está configurado no painel');
+// Os mesmos canais que o bot usa: "Notícias do X", ou o canal de Notícias.
+const channelIds = settings.ids('x_news_channel_ids').length ? settings.ids('x_news_channel_ids') : [settings.get('news_channel_id')].filter(Boolean);
+if (!channelIds.length) throw new Error('Nenhum canal de notícias do X configurado no painel');
 const x = new XClient(env.X_BEARER_TOKEN);
 const rest = new REST().setToken(env.DISCORD_TOKEN);
 const accounts = (env.X_NEWS_ACCOUNTS ?? 'MeuHabblet').split(',').map((a) => a.trim());
@@ -41,7 +44,7 @@ all.sort((a, b) => (BigInt(a.post.id) < BigInt(b.post.id) ? -1 : 1));
 const seen = db.prepare('SELECT 1 FROM news_seen WHERE news_id = ?');
 const insert = db.prepare('INSERT OR IGNORE INTO news_seen (news_id, seen_at) VALUES (?, ?)');
 for (const { post, username, name } of all) {
-  if (seen.get(`x:${post.id}`)) {
+  if (!repetir && seen.get(`x:${post.id}`)) {
     console.log('já publicado:', username, post.id);
     continue;
   }
@@ -51,7 +54,7 @@ for (const { post, username, name } of all) {
     components: payload.components?.map((c) => ('toJSON' in c ? c.toJSON() : c)) as never,
     allowed_mentions: { parse: [] },
   };
-  await rest.post(Routes.channelMessages(channelId), { body });
+  for (const channelId of channelIds) await rest.post(Routes.channelMessages(channelId), { body });
   insert.run(`x:${post.id}`, Date.now());
   // O ponto de partida nunca anda para trás.
   const key = `x_since:${username.toLowerCase()}`;

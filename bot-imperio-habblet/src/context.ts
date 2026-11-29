@@ -4,6 +4,8 @@ import type { AuditLog } from './audit.js';
 import type { Db } from './db.js';
 import type { Env } from './env.js';
 import type { HabbletClient } from './integrations/habblet.js';
+import type { ClienteVisao } from './integrations/roomVision.js';
+import type { ReconhecerIcones } from './features/inventoryWorker.js';
 import type { RareProvider } from './integrations/localRares.js';
 import type { RareCatalog, SiteApi } from './integrations/site.js';
 import { safeUrl } from './lib/format.js';
@@ -20,6 +22,10 @@ export interface AppContext {
   rares: RareProvider | null;
   catalog: RareCatalog | null;
   habblet: HabbletClient;
+  /** Cliente da API do Claude para ler prints de quartos; null sem ANTHROPIC_API_KEY. */
+  visao?: ClienteVisao | null;
+  /** Comparação dos quadrados do inventário com os ícones oficiais (dicas para a IA). */
+  icones?: ReconhecerIcones | null;
 }
 
 export async function getGuild(ctx: AppContext): Promise<Guild> {
@@ -41,6 +47,11 @@ export async function getTextChannel(ctx: AppContext, channelId: string): Promis
 
 export function isStaff(member: GuildMember, roleIds: readonly string[]): boolean {
   return member.permissions.has(PermissionFlagsBits.Administrator) || roleIds.some((id) => member.roles.cache.has(id));
+}
+
+/** Staff = administrador ou quem tem um dos cargos de Staff (geral). */
+export function ehStaff(ctx: Pick<AppContext, 'settings'>, member: GuildMember): boolean {
+  return isStaff(member, ctx.settings.ids('staff_role_ids'));
 }
 
 export function baseEmbed(ctx: Pick<AppContext, 'settings'>): EmbedBuilder {

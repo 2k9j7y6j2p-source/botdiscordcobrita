@@ -28,6 +28,14 @@ describe('/anuncio e categorias bloqueadas', () => {
     }
   });
 
+  it('o painel aceita vários canais de texto para as notícias do X, só se existirem', () => {
+    const directory = { channels: [{ id: 'geral', name: 'chat-geral', type: 'text' as const }, { id: 'tw', name: 'twitter', type: 'text' as const }, { id: 'cat', name: 'CAT', type: 'category' as const }], roles: [] };
+    const ok = validateSettings(new URLSearchParams([['embed_color', '#C9A227'], ['x_news_channel_ids', 'geral'], ['x_news_channel_ids', 'tw']]), directory);
+    expect(ok.values.x_news_channel_ids).toBe('geral,tw');
+    const bad = validateSettings(new URLSearchParams([['embed_color', '#C9A227'], ['x_news_channel_ids', 'cat']]), directory);
+    expect(bad.errors.x_news_channel_ids).toBe('Canal inválido.');
+  });
+
   it('o painel só aceita categorias que existem', () => {
     const directory = { channels: [{ id: 'equipe', name: 'EQUIPE', type: 'category' as const }, { id: 't', name: 'texto', type: 'text' as const }], roles: [] };
     const base = { embed_color: '#C9A227' };

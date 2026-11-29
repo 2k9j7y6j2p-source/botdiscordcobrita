@@ -24,7 +24,7 @@ export async function handleVerificationCommand(ctx: AppContext, interaction: Ca
       await interaction.editReply({
         content: link
           ? `${user} está ligado(a) à conta **${escapeMarkdown(link.habblet_name)}**${link.habblet_id ? ` (ID ${link.habblet_id})` : ''}, `
-            + `${link.method === 'auto' ? 'por verificação automática' : `aprovado(a) por <@${link.linked_by}>`} em <t:${Math.floor(link.linked_at / 1000)}:f>.`
+            + `${link.method === 'auto' ? 'por verificação automática' : link.method === 'declarado' ? 'declarado pelo próprio membro (/nick definir), sem confirmação' : `aprovado(a) por <@${link.linked_by}>`} em <t:${Math.floor(link.linked_at / 1000)}:f>.`
           : `${user} não tem nenhuma conta do Habblet ligada.`,
         allowedMentions: { parse: [] },
       });

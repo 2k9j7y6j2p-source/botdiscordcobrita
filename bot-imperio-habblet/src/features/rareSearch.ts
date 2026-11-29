@@ -6,6 +6,7 @@ import { baseEmbed, type AppContext } from '../context.js';
 import { fuzzySearch, normalize } from '../lib/fuzzy.js';
 import { clip } from '../lib/format.js';
 import { SiteApiError, type Rare } from '../integrations/site.js';
+import { comPrecoAtual } from './prices.js';
 
 export function renderRare(ctx: Pick<AppContext, 'settings'>, rare: Rare): BaseMessageOptions {
   const embed = baseEmbed(ctx).setTitle(clip(`💎 ${rare.name}`, 256));
@@ -43,6 +44,12 @@ export function renderRare(ctx: Pick<AppContext, 'settings'>, rare: Rare): BaseM
   return { embeds: [embed], components, files, allowedMentions: { parse: [] } };
 }
 
+/** Com as novas ferramentas ligadas, o valor vem da tabela de preços (a mesma do /preco). */
+async function buscar(ctx: AppContext, id: string): Promise<Rare> {
+  const rare = await ctx.rares!.getRare(id);
+  return ctx.env.NOVAS_FERRAMENTAS ? comPrecoAtual(ctx.db, rare) : rare;
+}
+
 const SITE_DOWN = 'Não foi possível consultar o site neste momento. Tenta novamente daqui a pouco.';
 
 export async function handleRareSearch(ctx: AppContext, interaction: ChatInputCommandInteraction<'cached'>): Promise<void> {
@@ -62,12 +69,12 @@ export async function handleRareSearch(ctx: AppContext, interaction: ChatInputCo
     const exact = matches.filter((m) => normalize(m.item.name) === normalize(query));
     const single = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : undefined;
     if (single) {
-      await interaction.editReply(renderRare(ctx, await ctx.rares.getRare(single.item.id)));
+      await interaction.editReply(renderRare(ctx, await buscar(ctx, single.item.id)));
       return;
     }
     // Como no bot antigo: mostra logo o mais parecido e deixa escolher outro no menu.
     const best = exact[0] ?? matches[0]!;
-    const card = renderRare(ctx, await ctx.rares.getRare(best.item.id));
+    const card = renderRare(ctx, await buscar(ctx, best.item.id));
     const noun = matches.length === 25 ? 'pelo menos 25 raros' : `${matches.length} raros`;
     await interaction.editReply({
       ...card,
@@ -95,7 +102,7 @@ export async function handleRareSelect(ctx: AppContext, interaction: StringSelec
   if (!ctx.rares) return;
   await interaction.deferUpdate();
   try {
-    const rare = await ctx.rares.getRare(interaction.values[0]!);
+    const rare = await buscar(ctx, interaction.values[0]!);
     const card = renderRare(ctx, rare);
     // O menu fica na mensagem para se poder trocar outra vez.
     const menu = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(StringSelectMenuBuilder.from(interaction.component));
@@ -109,7 +116,15 @@ export async function handleRareSelect(ctx: AppContext, interaction: StringSelec
 
 export async function handleRareAutocomplete(ctx: AppContext, interaction: AutocompleteInteraction<'cached'>): Promise<void> {
   const typed = interaction.options.getFocused();
-  const items = ctx.catalog?.cached() ?? [];
+  let items = ctx.catalog?.cached() ?? [];
+  // Logo depois de o bot arrancar o catálogo pode estar vazio; uma resposta vazia fica em cache
+  // no Discord para aquele texto, por isso espera um pouco (o limite do Discord é 3 segundos).
+  if (items.length === 0 && ctx.catalog) {
+    items = await Promise.race([
+      ctx.catalog.all().catch(() => []),
+      new Promise<[]>((r) => setTimeout(() => r([]), 2_000).unref()),
+    ]);
+  }
   const matches = typed ? fuzzySearch(typed, items, 25) : [];
   await interaction.respond(matches.map((m) => {
     const name = clip(m.item.name, 100);
