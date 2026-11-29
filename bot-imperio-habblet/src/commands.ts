@@ -1,4 +1,4 @@
-import { ChannelType, InteractionContextType, PermissionFlagsBits, REST, Routes, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, InteractionContextType, PermissionFlagsBits, REST, Routes, SlashCommandBuilder, type SlashCommandStringOption } from 'discord.js';
 import type { Env } from './env.js';
 
 export const commands = [
@@ -56,9 +56,85 @@ export const commands = [
     .setContexts(InteractionContextType.Guild),
 ];
 
+const item = (o: SlashCommandStringOption, desc: string) => o.setName('item').setDescription(desc).setRequired(true).setMaxLength(80);
+
+/** Reputação, preços e avaliação. Só entram onde NOVAS_FERRAMENTAS=true (por agora, o servidor de testes). */
+export const novasFerramentas = [
+  new SlashCommandBuilder()
+    .setName('setup').setDescription('Configurar canais e cargos da reputação, preços e avaliações (administrador)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setContexts(InteractionContextType.Guild)
+    .addChannelOption((o) => o.setName('canal_logs').setDescription('Canal dos logs privados').addChannelTypes(ChannelType.GuildText))
+    .addChannelOption((o) => o.setName('canal_avaliacoes').setDescription('Canal onde chegam os pedidos de avaliação manual').addChannelTypes(ChannelType.GuildText))
+    .addChannelOption((o) => o.setName('canal_prints').setDescription('Canal onde os membros enviam o print do inventário para o bot avaliar').addChannelTypes(ChannelType.GuildText))
+    .addRoleOption((o) => o.setName('cargo_staff').setDescription('Acrescentar um cargo de staff'))
+    .addRoleOption((o) => o.setName('remover_cargo_staff').setDescription('Retirar um cargo de staff'))
+    .addRoleOption((o) => o.setName('cargo_verificado').setDescription('Cargo dado automaticamente a quem atinge o número de trocas'))
+    .addIntegerOption((o) => o.setName('trocas_para_verificado').setDescription('Trocas necessárias para o cargo (padrão 5)').setMinValue(1).setMaxValue(1000)),
+  new SlashCommandBuilder()
+    .setName('nick').setDescription('Seu nick do Habblet')
+    .setContexts(InteractionContextType.Guild)
+    .addSubcommand((s) => s.setName('definir').setDescription('Vincular seu nick do Habblet ao seu Discord')
+      .addStringOption((o) => o.setName('texto').setDescription('Seu nick no Habblet').setRequired(true).setMinLength(2).setMaxLength(32))),
+  new SlashCommandBuilder()
+    .setName('perfil').setDescription('Ver trocas, reclamações e última avaliação de um membro')
+    .setContexts(InteractionContextType.Guild)
+    .addUserOption((o) => o.setName('membro').setDescription('Membro (vazio = você)')),
+  new SlashCommandBuilder()
+    .setName('ranking').setDescription('Top 10 membros com mais trocas confirmadas')
+    .setContexts(InteractionContextType.Guild),
+  new SlashCommandBuilder()
+    .setName('troca').setDescription('Trocas confirmadas pela staff')
+    .setContexts(InteractionContextType.Guild)
+    .addSubcommand((s) => s.setName('registrar').setDescription('Registrar uma troca (staff)')
+      .addUserOption((o) => o.setName('a').setDescription('Primeira pessoa').setRequired(true))
+      .addUserOption((o) => o.setName('b').setDescription('Segunda pessoa').setRequired(true))
+      .addStringOption((o) => o.setName('item').setDescription('O que foi trocado').setRequired(true).setMaxLength(80))),
+  new SlashCommandBuilder()
+    .setName('reclamacao').setDescription('Reclamações sobre trocas')
+    .setContexts(InteractionContextType.Guild)
+    .addSubcommand((s) => s.setName('add').setDescription('Registrar uma reclamação (staff)')
+      .addUserOption((o) => o.setName('membro').setDescription('Membro').setRequired(true))
+      .addStringOption((o) => o.setName('motivo').setDescription('O que aconteceu').setRequired(true).setMaxLength(400))),
+  new SlashCommandBuilder()
+    .setName('preco').setDescription('Tabela de preços com histórico')
+    .setContexts(InteractionContextType.Guild)
+    .addSubcommand((s) => s.setName('ver').setDescription('Valor atual, variação e histórico de um item')
+      .addStringOption((o) => item(o, 'Nome do item').setAutocomplete(true)))
+    .addSubcommand((s) => s.setName('lista').setDescription('Lista dos itens com o valor atual')
+      .addStringOption((o) => o.setName('letra').setDescription('Só itens que começam com esta letra').setMaxLength(1)))
+    .addSubcommand((s) => s.setName('definir').setDescription('Definir o valor de um item (staff)')
+      .addStringOption((o) => item(o, 'Nome do item (novo ou existente)').setAutocomplete(true))
+      .addNumberOption((o) => o.setName('valor').setDescription('Valor em Reais').setRequired(true).setMinValue(0.01).setMaxValue(1_000_000_000)))
+    .addSubcommand((s) => s.setName('remover').setDescription('Remover um item da tabela (staff)')
+      .addStringOption((o) => item(o, 'Nome do item').setAutocomplete(true))),
+  new SlashCommandBuilder()
+    .setName('avaliar').setDescription('Adicionar um raro e a quantidade à sua avaliação de inventário')
+    .setContexts(InteractionContextType.Guild)
+    .addStringOption((o) => o.setName('raro').setDescription('Escreva parte do nome e escolha o raro na lista').setRequired(true).setMaxLength(100).setAutocomplete(true))
+    .addIntegerOption((o) => o.setName('quantidade').setDescription('Quantas unidades você tem (vazio: abre uma caixa para digitar)').setMinValue(1).setMaxValue(9999)),
+  new SlashCommandBuilder()
+    .setName('avaliar_manual').setDescription('Pedir à staff uma avaliação do seu inventário')
+    .setContexts(InteractionContextType.Guild)
+    .addAttachmentOption((o) => o.setName('imagem').setDescription('Print do inventário (opcional)')),
+  new SlashCommandBuilder()
+    .setName('patrimonio').setDescription('Evolução das avaliações de inventário')
+    .setContexts(InteractionContextType.Guild)
+    .addUserOption((o) => o.setName('membro').setDescription('Membro (vazio = você)')),
+  new SlashCommandBuilder()
+    .setName('ajuda').setDescription('Lista de todos os comandos do bot')
+    .setContexts(InteractionContextType.Guild),
+];
+
+/** Comandos deste servidor. Com as novas ferramentas, o /perfil novo substitui o antigo (que dependia da API do Habblet). */
+export function commandsFor(env: Pick<Env, 'NOVAS_FERRAMENTAS'>): SlashCommandBuilder[] {
+  if (!env.NOVAS_FERRAMENTAS) return commands as SlashCommandBuilder[];
+  return [...commands.filter((c) => c.name !== 'perfil'), ...novasFerramentas] as SlashCommandBuilder[];
+}
+
 export async function registerCommands(env: Env): Promise<void> {
   const rest = new REST().setToken(env.DISCORD_TOKEN);
   await rest.put(Routes.applicationGuildCommands(env.DISCORD_CLIENT_ID, env.DISCORD_GUILD_ID), {
-    body: commands.map((c) => c.toJSON()),
+    body: commandsFor(env).map((c) => c.toJSON()),
   });
 }

@@ -21,6 +21,8 @@ const schema = z.object({
   HABBLET_NEWS_URL: optionalUrl,
   /** Bearer Token da API oficial do X (conta de developer, paga por uso). Vazio desliga. */
   X_BEARER_TOKEN: optionalStr,
+  /** Chave da API da Anthropic para a avaliação por print (IA). Sem ela, a avaliação por print fica desligada. */
+  ANTHROPIC_API_KEY: optionalStr,
   /** Contas do X separadas por vírgula, por exemplo "MeuHabblet,ImperioHBT". */
   X_NEWS_ACCOUNTS: z.preprocess(empty, z.string().regex(/^\w{1,15}(,\s*\w{1,15})*$/).default('MeuHabblet')),
   HABBLET_PROFILE_URL: optionalStr,
@@ -35,6 +37,8 @@ const schema = z.object({
   /** Pasta com fotos dos raros (<codigo>.png); se existir a foto, vai como anexo. */
   RARES_IMAGE_DIR: z.preprocess(empty, z.string().default('./catalogo/imagens')),
   /** false = modo silencioso: o bot entra no servidor mas não regista comandos (útil enquanto o bot antigo ainda está ativo). */
+  /** Reputação, tabela de preços e avaliação de inventário. Ligar só no servidor de testes até serem aprovadas. */
+  NOVAS_FERRAMENTAS: z.preprocess(empty, z.enum(['true', 'false']).default('false')).transform((v) => v === 'true'),
   REGISTER_COMMANDS: z.preprocess(empty, z.enum(['true', 'false']).default('true')).transform((v) => v === 'true'),
   DATABASE_PATH: z.preprocess(empty, z.string().default('./data/bot.sqlite')),
   TIMEZONE: z.preprocess(empty, z.string().default('Europe/Lisbon')),

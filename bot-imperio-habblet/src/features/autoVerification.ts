@@ -362,6 +362,8 @@ export async function enforceLinkedNickname(ctx: AppContext, member: GuildMember
   if (!ctx.settings.flag('verification_lock_nickname')) return;
   const link = getLink(ctx.db, member.id);
   if (!link || !isVerified(ctx, member)) return;
+  // Um nick só declarado pelo próprio membro (/nick definir) não foi confirmado e não trava o apelido.
+  if (link.method === 'declarado') return;
   if (member.permissions.has(PermissionFlagsBits.Administrator) || !member.manageable) return;
   if (member.displayName === link.habblet_name) return;
   const previous = member.displayName;

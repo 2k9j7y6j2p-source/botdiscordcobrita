@@ -91,6 +91,99 @@ CREATE TABLE IF NOT EXISTS possible_rares (
   seen_at INTEGER NOT NULL
 );
 
+-- Reputação: cada troca confirmada pela staff conta para as duas pessoas. Nada é apagado.
+CREATE TABLE IF NOT EXISTS trocas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  a_id TEXT NOT NULL,
+  b_id TEXT NOT NULL,
+  item TEXT NOT NULL,
+  confirmado_por TEXT NOT NULL,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trocas_a ON trocas(a_id);
+CREATE INDEX IF NOT EXISTS trocas_b ON trocas(b_id);
+CREATE TABLE IF NOT EXISTS reclamacoes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  motivo TEXT NOT NULL,
+  registrado_por TEXT NOT NULL,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reclamacoes_user ON reclamacoes(user_id);
+
+-- Tabela de preços. item_key é o nome sem maiúsculas, acentos de compatibilidade nem espaços extras.
+-- valor_catalogo guarda o último valor lido do catálogo, para saber se o catálogo mudou desde então.
+CREATE TABLE IF NOT EXISTS precos (
+  item_key TEXT PRIMARY KEY,
+  item TEXT NOT NULL,
+  codigo TEXT UNIQUE,
+  valor REAL NOT NULL,
+  valor_catalogo REAL,
+  atualizado_em INTEGER NOT NULL,
+  atualizado_por TEXT NOT NULL,
+  -- /preco remover só esconde o item, para o catálogo não o voltar a acrescentar.
+  removido INTEGER NOT NULL DEFAULT 0
+);
+-- O histórico só recebe linhas novas; nunca é alterado nem apagado.
+CREATE TABLE IF NOT EXISTS preco_historico (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_key TEXT NOT NULL,
+  item TEXT NOT NULL,
+  valor REAL NOT NULL,
+  data INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS preco_historico_item ON preco_historico(item_key, data);
+
+-- Avaliações de inventário (automáticas pelo /avaliar ou feitas pela staff).
+CREATE TABLE IF NOT EXISTS patrimonio (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  total REAL NOT NULL,
+  origem TEXT NOT NULL,
+  avaliado_por TEXT,
+  data INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS patrimonio_user ON patrimonio(user_id, data);
+CREATE TABLE IF NOT EXISTS avaliacoes_manuais (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  observacoes TEXT NOT NULL,
+  channel_id TEXT,
+  message_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pendente',
+  total REAL,
+  observacao_staff TEXT,
+  avaliado_por TEXT,
+  avaliado_em INTEGER,
+  criado_em INTEGER NOT NULL
+);
+-- Itens escolhidos no painel do /avaliar, antes de calcular.
+CREATE TABLE IF NOT EXISTS avaliar_rascunho (
+  user_id TEXT NOT NULL,
+  item_key TEXT NOT NULL,
+  quantidade INTEGER NOT NULL,
+  adicionado_em INTEGER NOT NULL,
+  PRIMARY KEY (user_id, item_key)
+);
+-- Avaliações por print (IA, estimativas): o que foi lido, para o botão de conferir no /avaliar.
+CREATE TABLE IF NOT EXISTS quarto_leituras (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  itens TEXT NOT NULL,
+  total REAL NOT NULL,
+  carregado INTEGER NOT NULL DEFAULT 0,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS quarto_leituras_user ON quarto_leituras(user_id, criado_em);
+-- Imagem escolhida no /avaliar_manual, à espera do formulário de observações.
+CREATE TABLE IF NOT EXISTS avaliacao_intents (
+  user_id TEXT PRIMARY KEY,
+  image_url TEXT,
+  image_name TEXT,
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS news_seen (news_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS webhook_events (event_id TEXT PRIMARY KEY, received_at INTEGER NOT NULL);
 `;
@@ -100,11 +193,19 @@ export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  // Colunas acrescentadas depois de a tabela já existir (o CREATE TABLE IF NOT EXISTS não as cria).
+  addColumnIfMissing(db, 'quarto_leituras', 'carregado', 'INTEGER NOT NULL DEFAULT 0');
   // Uma ação interrompida por um reinício volta a poder ser decidida pela staff.
   db.exec(`UPDATE verifications SET status = 'pending' WHERE status = 'processing'`);
   db.exec(`UPDATE tickets SET status = 'open' WHERE status = 'closing'`);
   db.exec(`UPDATE verification_challenges SET status = 'pending' WHERE status = 'checking'`);
+  db.exec(`UPDATE avaliacoes_manuais SET status = 'pendente' WHERE status = 'avaliando'`);
   return db;
+}
+
+function addColumnIfMissing(db: Db, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
 
 export function getMeta(db: Db, key: string): string | undefined {

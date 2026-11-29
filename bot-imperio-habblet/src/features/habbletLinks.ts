@@ -6,7 +6,7 @@ export interface HabbletLink {
   habblet_name: string;
   habblet_name_key: string;
   habblet_id: string | null;
-  method: 'auto' | 'manual';
+  method: 'auto' | 'manual' | 'declarado';
   linked_by: string | null;
   linked_at: number;
 }

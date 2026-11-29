@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type BaseMessageOptions } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type BaseMessageOptions, type GuildTextBasedChannel } from 'discord.js';
 import { baseEmbed, getTextChannel, type AppContext } from '../context.js';
 import { getMeta, setMeta } from '../db.js';
 import type { XClient, XPost } from '../integrations/x.js';
@@ -28,7 +28,7 @@ export function renderXPost(ctx: Pick<AppContext, 'settings'>, post: XPost, user
 }
 
 /**
- * Publica no canal de Notícias os posts novos da conta do X, do mais antigo para o mais recente.
+ * Publica nos canais de "Notícias do X" os posts novos da conta do X, do mais antigo para o mais recente.
  * Na primeira vez só guarda o ponto de partida, para não despejar posts antigos no canal.
  */
 export async function syncXNews(ctx: AppContext, source: XNewsSource | null | readonly XNewsSource[]): Promise<void> {
@@ -42,9 +42,17 @@ export async function syncXNews(ctx: AppContext, source: XNewsSource | null | re
   return syncOne(ctx, single);
 }
 
+/** Canais onde sai cada post do X: os marcados em "Notícias do X", ou o canal de Notícias. */
+export async function xNewsChannels(ctx: AppContext): Promise<GuildTextBasedChannel[]> {
+  const ids = ctx.settings.ids('x_news_channel_ids');
+  const lista = ids.length ? ids : [ctx.settings.get('news_channel_id')].filter(Boolean);
+  const canais = await Promise.all(lista.map((id) => getTextChannel(ctx, id)));
+  return canais.filter((c): c is GuildTextBasedChannel => c !== null);
+}
+
 async function syncOne(ctx: AppContext, source: XNewsSource): Promise<void> {
-  const channel = await getTextChannel(ctx, ctx.settings.get('news_channel_id'));
-  if (!channel) return;
+  const channels = await xNewsChannels(ctx);
+  if (channels.length === 0) return;
   const key = source.username.toLowerCase();
   let userId = getMeta(ctx.db, `x_user:${key}`);
   let displayName = getMeta(ctx.db, `x_name:${key}`);
@@ -65,10 +73,21 @@ async function syncOne(ctx: AppContext, source: XNewsSource): Promise<void> {
   const insert = ctx.db.prepare('INSERT OR IGNORE INTO news_seen (news_id, seen_at) VALUES (?, ?)');
   for (const post of [...posts].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))) {
     if (seen.get(`x:${post.id}`)) continue;
-    const message = await channel.send(renderXPost(ctx, post, source.username, displayName));
+    // Um canal com problema não impede os outros; o post só fica por publicar se nenhum canal o aceitou.
+    const enviados: string[] = [];
+    let ultimoErro: unknown;
+    for (const channel of channels) {
+      try {
+        enviados.push((await channel.send(renderXPost(ctx, post, source.username, displayName))).url);
+      } catch (err) {
+        ultimoErro = err;
+        await ctx.audit.error(`x-news-canal:${channel.id}`, `Falha ao publicar um post do X em #${channel.name}`, err);
+      }
+    }
+    if (enviados.length === 0) throw ultimoErro ?? new Error('Nenhum canal aceitou o post');
     insert.run(`x:${post.id}`, Date.now());
     // O ponto de partida avança post a post: se o envio falhar a meio, nada se perde nem se repete.
     setMeta(ctx.db, `x_since:${key}`, post.id);
-    await ctx.audit.log('Notícia publicada', 'info', [['Origem', `X @${source.username}`], ['Post', post.url], ['Mensagem', message.url]]);
+    await ctx.audit.log('Notícia publicada', 'info', [['Origem', `X @${source.username}`], ['Post', post.url], ['Mensagens', enviados.join('\n')]]);
   }
 }

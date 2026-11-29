@@ -10,8 +10,62 @@ import { handleVerificationButton, handleVerificationModal, handleVerificationSt
 import { handleVerificationCommand } from './features/verificationAdmin.js';
 import { handleKickCommand, handleMuteCommand } from './features/moderation.js';
 import { handleGivePoints, handleResetButton, handleResetRanking } from './features/rankings.js';
+import { handleComplaintCommand, handleNickCommand, handleProfileCommand, handleRankingCommand, handleTradeCommand } from './features/reputation.js';
+import { handlePriceAutocomplete, handlePriceCommand, handlePriceListButton } from './features/prices.js';
+import {
+  handleEvaluateAutocomplete, handleEvaluationButton, handleEvaluationResultModal, handleManualEvaluationCommand, handleManualEvaluationModal, handleWealthCommand,
+} from './features/evaluation.js';
+import { handleHelpCommand, handleSetupCommand } from './features/setup.js';
+import { handleEvaluateCommand, handlePanelButton, handlePanelModal, handlePanelSelect } from './features/evaluationPanel.js';
+import { handleRoomButton } from './features/roomReader.js';
+
+/** Reputação, preços e avaliação: só respondem onde NOVAS_FERRAMENTAS=true. */
+async function routeNovas(ctx: AppContext, interaction: Interaction<'cached'>): Promise<boolean> {
+  if (interaction.isChatInputCommand()) {
+    switch (interaction.commandName) {
+      case 'setup': await handleSetupCommand(ctx, interaction); return true;
+      case 'nick': await handleNickCommand(ctx, interaction); return true;
+      case 'perfil': await handleProfileCommand(ctx, interaction); return true;
+      case 'ranking': await handleRankingCommand(ctx, interaction); return true;
+      case 'troca': await handleTradeCommand(ctx, interaction); return true;
+      case 'reclamacao': await handleComplaintCommand(ctx, interaction); return true;
+      case 'preco': await handlePriceCommand(ctx, interaction); return true;
+      case 'avaliar': await handleEvaluateCommand(ctx, interaction); return true;
+      case 'avaliar_manual': await handleManualEvaluationCommand(ctx, interaction); return true;
+      case 'patrimonio': await handleWealthCommand(ctx, interaction); return true;
+      case 'ajuda': await handleHelpCommand(ctx, interaction); return true;
+    }
+    return false;
+  }
+  if (interaction.isAutocomplete() && interaction.commandName === 'preco') {
+    await handlePriceAutocomplete(ctx, interaction);
+    return true;
+  }
+  if (interaction.isAutocomplete() && interaction.commandName === 'avaliar') {
+    await handleEvaluateAutocomplete(ctx, interaction);
+    return true;
+  }
+  if (interaction.isButton() && interaction.customId.startsWith('quarto:')) { await handleRoomButton(ctx, interaction); return true; }
+  if (interaction.isButton()) {
+    if (interaction.customId.startsWith('precolista:')) { await handlePriceListButton(ctx, interaction); return true; }
+    if (interaction.customId.startsWith('avaliacao:avaliar:')) { await handleEvaluationButton(ctx, interaction); return true; }
+    if (interaction.customId.startsWith('avaliar:')) { await handlePanelButton(ctx, interaction); return true; }
+    return false;
+  }
+  if (interaction.isStringSelectMenu() && interaction.customId.startsWith('avaliar:')) {
+    await handlePanelSelect(ctx, interaction);
+    return true;
+  }
+  if (interaction.isModalSubmit()) {
+    if (interaction.customId === 'avaliacao:pedido') { await handleManualEvaluationModal(ctx, interaction); return true; }
+    if (interaction.customId.startsWith('avaliacao:resultado:')) { await handleEvaluationResultModal(ctx, interaction); return true; }
+    if (interaction.customId.startsWith('avaliar:')) { await handlePanelModal(ctx, interaction); return true; }
+  }
+  return false;
+}
 
 async function route(ctx: AppContext, interaction: Interaction<'cached'>): Promise<void> {
+  if (ctx.env.NOVAS_FERRAMENTAS && await routeNovas(ctx, interaction)) return;
   if (interaction.isChatInputCommand()) {
     switch (interaction.commandName) {
       case 'anuncio': return handleAnnouncementCommand(ctx, interaction);

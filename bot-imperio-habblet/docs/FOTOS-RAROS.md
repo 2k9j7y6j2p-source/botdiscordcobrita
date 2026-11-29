@@ -1,5 +1,27 @@
 # Fotos dos raros no Discord
 
+## Estado atual (29/11/2026)
+
+As fotos dos 2319 raros já estão em `catalogo/imagens/`. São o raro inteiro, desenhado como no jogo "Qual o mais caro?" a partir dos ficheiros `.nitro` do Habblet, ampliado 2 vezes sem ficar desfocado. Um raro (nft_h25_haf_squabble) fica com o ícone pequeno.
+
+- Cada ficheiro tem o nome do código do raro (`vikings_throne.png`). Nos códigos com `*`, o `*` passa a `__`: `rare_fan*3` fica `rare_fan__3.png`.
+- O `/procurar-raro` envia a foto como anexo, por isso ela aparece sempre no Discord.
+
+Para atualizar as fotos quando entrarem raros novos:
+
+1. Abre https://imperiohabblet.com/valores no navegador.
+2. Cola na consola (F12) o conteúdo de [`scripts/fotos-no-navegador.js`](../scripts/fotos-no-navegador.js). O download de `fotos-raros-jogo.json` começa sozinho ao fim de cerca de um minuto.
+3. Corre:
+
+   ```bash
+   node scripts/importar-fotos.mjs ~/Downloads/fotos-raros-jogo.json
+   ```
+
+O texto abaixo é da altura em que as fotos ainda não estavam guardadas.
+
+---
+
+
 ## O problema
 
 O `/procurar-raro` mostra a foto do raro em grande, mas as fotos estão em `images.habblet.city`, e o Habblet bloqueia acessos que não venham de um navegador. Isto afeta:

@@ -94,6 +94,11 @@ function renderField(def: SettingDef, value: string, directory: DirectoryData, e
       const boxes = directory.roles.map((r) => `<label><input type="checkbox" name="${def.key}" value="${e(r.id)}"${selected.has(r.id) ? ' checked' : ''}> ${e(r.name)}</label>`).join('');
       return `<div class="field" role="group" aria-labelledby="${id}"><span class="label" id="${id}">${e(def.label)}</span>${help}<div class="roles">${boxes || '<span class="help">Sem cargos disponíveis.</span>'}</div>${err}</div>`;
     }
+    case 'channels': {
+      const selected = new Set(value.split(',').filter(Boolean));
+      const boxes = directory.channels.filter((c) => c.type === 'text').map((c) => `<label><input type="checkbox" name="${def.key}" value="${e(c.id)}"${selected.has(c.id) ? ' checked' : ''}> # ${e(c.name)}</label>`).join('');
+      return `<div class="field" role="group" aria-labelledby="${id}"><span class="label" id="${id}">${e(def.label)}</span>${help}<div class="roles">${boxes || '<span class="help">Sem canais.</span>'}</div>${err}</div>`;
+    }
     case 'categories': {
       const selected = new Set(value.split(',').filter(Boolean));
       const boxes = directory.channels.filter((c) => c.type === 'category').map((c) => `<label><input type="checkbox" name="${def.key}" value="${e(c.id)}"${selected.has(c.id) ? ' checked' : ''}> ${e(c.name)}</label>`).join('');

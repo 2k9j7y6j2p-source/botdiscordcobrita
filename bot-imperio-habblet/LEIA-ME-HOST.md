@@ -3,8 +3,8 @@
 Este ZIP tem tudo o que o bot precisa:
 
 - **o código;**
-- **o catálogo de raros;**
-- **a base de dados** com a configuração do servidor oficial: canais, cargos e notícias do X;
+- **o catálogo de raros** com as fotos dos 2319 raros (`catalogo/imagens`);
+- **a base de dados** do servidor oficial: canais, cargos, notícias do X, tabela de preços com histórico, avaliações e reputação;
 - **o ficheiro `.env`** com os segredos: token do Discord, token do X e palavra-passe do painel.
 
 > **Atenção:** quem tiver este ZIP controla o bot. Não o partilhes em canais abertos.
@@ -54,6 +54,27 @@ Painel e webhook em http://0.0.0.0:3000
 ```
 
 No Discord, o bot fica online no servidor Império Habblet.
+
+## O que o bot faz no servidor
+
+As ferramentas novas já vêm ligadas (`NOVAS_FERRAMENTAS=true` no `.env`):
+
+| Comando | Para quê |
+| --- | --- |
+| `/avaliar` | Escolher um raro na lista e a quantidade; no fim, ✅ Calcular. Canal: 💰┇avaliação-de-inventário |
+| `/patrimonio` | Evolução das avaliações de um membro |
+| `/preco ver` · `/preco lista` | Valor atual, variação e histórico de cada raro |
+| `/preco definir` · `/preco remover` | Staff: muda a tabela de preços (o histórico nunca é apagado) |
+| `/perfil` · `/ranking` · `/nick definir` | Reputação nas trocas |
+| `/troca registrar` · `/reclamacao add` | Staff: regista trocas e reclamações |
+| `/avaliar_manual` | O membro pede à staff uma avaliação com print |
+| `/setup` | Administrador: canais e cargos destes sistemas |
+| `/ajuda` | Lista de todos os comandos |
+
+Para o `/avaliar_manual` e o cargo automático de confiança funcionarem, um administrador tem de definir no Discord:
+`/setup canal_avaliacoes:#canal-da-staff cargo_verificado:@cargo-de-confiança`.
+
+O cargo do bot precisa de ver os canais onde escreve (logs, transcripts, raros). Se ele deixar de responder num canal, confira as permissões do cargo **Império Habblet**.
 
 ## Comandos úteis
 

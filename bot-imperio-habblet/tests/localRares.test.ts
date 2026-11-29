@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { handleRareSearch, handleRareSelect } from '../src/features/rareSearch.js';
 import {
-  LocalRareSource, formatPrice, parsePrice, parseValoresPage, readCatalogFile, toRare, writeCatalogFile,
+  LocalRareSource, formatPrice, imageFileBase, parsePrice, parseValoresPage, readCatalogFile, toRare, writeCatalogFile,
 } from '../src/integrations/localRares.js';
 import { RareCatalog } from '../src/integrations/site.js';
 import { findRare, mergeImport, updatePrice } from '../scripts/valores.js';
@@ -55,6 +55,17 @@ describe('foto guardada na pasta do bot', () => {
     // Sem foto na pasta, usa o endereço normal.
     const other = await source.getRare(readCatalogFile(REAL).raros.find((r) => r.nome === 'Serpente Amaldiçoada LTD')!.id);
     expect(other.image_file).toBeUndefined();
+  });
+
+  it('variantes de cor: o * do código passa a __ no nome do ficheiro', async () => {
+    const { writeFileSync } = await import('node:fs');
+    expect(imageFileBase('rare_fan*3')).toBe('rare_fan__3');
+    expect(imageFileBase('../segredo')).toBeUndefined();
+    const dir = mkdtempSync(join(tmpdir(), 'fotos-'));
+    writeFileSync(join(dir, 'rare_fan__3.png'), Buffer.from('89504e47', 'hex'));
+    const source = new LocalRareSource(REAL, undefined, dir);
+    const rare = await source.getRare(readCatalogFile(REAL).raros.find((r) => r.codigo === 'rare_fan*3')!.id);
+    expect(rare.image_file).toBe(join(dir, 'rare_fan__3.png'));
   });
 });
 
@@ -163,5 +174,16 @@ describe('/procurar-raro com o catálogo real', () => {
     const embed = card(i);
     expect(embed.fields).toEqual(expect.arrayContaining([{ name: 'Valor', value: '`18 Reais`', inline: true }]));
     expect(JSON.stringify(embed.fields)).toContain('Valor atualizado em');
+  });
+});
+
+describe('autocomplete do /procurar-raro', () => {
+  it('logo depois de arrancar espera pelo catálogo em vez de responder vazio', async () => {
+    const { handleRareAutocomplete } = await import('../src/features/rareSearch.js');
+    const { ctx } = fakeContext();
+    (ctx as any).catalog = new RareCatalog({ listRares: async () => [{ id: '1', name: 'Ventilador Turquesa', aliases: ['rare_fan*8'] }] });
+    const respond = vi.fn(async () => undefined);
+    await handleRareAutocomplete(ctx, { options: { getFocused: () => 'ventilador tur' }, respond } as any);
+    expect(respond).toHaveBeenCalledWith([{ name: 'Ventilador Turquesa', value: 'Ventilador Turquesa' }]);
   });
 });
