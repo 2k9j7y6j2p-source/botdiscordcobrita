@@ -1,0 +1,16 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/bot.sqlite
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: "3000"
+    # Só acessível na própria máquina: expor ao exterior através de um proxy HTTPS.
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/app/data
+      # Catálogo de raros: um valor atualizado aqui aparece no /procurar-raro sem reconstruir a imagem.
+      - ./catalogo:/app/catalogo:ro

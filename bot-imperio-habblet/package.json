@@ -1,0 +1,35 @@
+{
+  "name": "imperio-habblet-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot oficial do Império Habblet para Discord",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/index.ts",
+    "oficial": "tsx --env-file=.env --env-file=.env.oficial src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "mock:site": "tsx scripts/mock-site.ts",
+    "preview:panel": "tsx scripts/preview-panel.ts",
+    "preview:panel:public": "PUBLIC_PREVIEW=1 tsx scripts/preview-panel.ts",
+    "invite": "tsx --env-file-if-exists=.env scripts/invite.ts",
+    "backup": "node --env-file-if-exists=.env scripts/backup.mjs",
+    "valores": "tsx scripts/valores.ts"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

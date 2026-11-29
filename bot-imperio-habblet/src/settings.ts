@@ -1,0 +1,138 @@
+import type { Db } from './db.js';
+
+export type SettingKind = 'channel' | 'category' | 'categories' | 'role' | 'roles' | 'text' | 'textarea' | 'url' | 'color' | 'toggle' | 'number';
+
+export interface SettingDef {
+  key: string;
+  group: string;
+  label: string;
+  help?: string;
+  kind: SettingKind;
+  default: string;
+  max?: number;
+  /** Para campos 'number': valor mínimo aceite. */
+  min?: number;
+}
+
+export const SETTINGS: readonly SettingDef[] = [
+  { key: 'welcome_channel_id', group: 'Canais', label: 'Boas-vindas', kind: 'channel', default: '' },
+  { key: 'verification_channel_id', group: 'Canais', label: 'Verificação', kind: 'channel', default: '' },
+  { key: 'news_channel_id', group: 'Canais', label: 'Notícias', kind: 'channel', default: '' },
+  { key: 'possible_rares_channel_id', group: 'Canais', label: 'Possíveis Raros', kind: 'channel', default: '' },
+  { key: 'logs_channel_id', group: 'Canais', label: 'Logs privados', kind: 'channel', default: '' },
+  { key: 'transcripts_channel_id', group: 'Canais', label: 'Transcripts dos tickets', kind: 'channel', default: '' },
+  { key: 'tickets_panel_channel_id', group: 'Canais', label: 'Central de Atendimento', kind: 'channel', default: '' },
+  { key: 'tickets_category_id', group: 'Canais', label: 'Categoria dos tickets', kind: 'category', default: '' },
+  { key: 'verification_category_id', group: 'Canais', label: 'Categoria dos tickets de verificação', help: 'Vazio usa a categoria dos tickets.', kind: 'category', default: '' },
+  { key: 'ranking_channel_id', group: 'Canais', label: 'Rankings do site', help: 'Painéis atualizados a cada 5 minutos com os números do site.', kind: 'channel', default: '' },
+  { key: 'team_ranking_channel_id', group: 'Canais', label: 'Ranking da equipe', kind: 'channel', default: '' },
+  { key: 'member_log_channel_id', group: 'Canais', label: 'Entradas e saídas', help: 'Registo de quem entra e sai, com aviso de contas recentes. Opcional.', kind: 'channel', default: '' },
+
+  { key: 'verified_role_ids', group: 'Cargos', label: 'Cargos atribuídos na aprovação', help: 'Por exemplo, Membro e Verificado.', kind: 'roles', default: '' },
+  { key: 'staff_role_ids', group: 'Cargos', label: 'Staff (geral)', help: 'Usados quando os campos abaixo ficam vazios.', kind: 'roles', default: '' },
+  { key: 'verification_staff_role_ids', group: 'Cargos', label: 'Staff da verificação', help: 'Quem vê os tickets de verificação e aprova ou rejeita: moderador para cima.', kind: 'roles', default: '' },
+  { key: 'ticket_staff_role_ids', group: 'Cargos', label: 'Staff dos tickets', kind: 'roles', default: '' },
+  { key: 'announcement_blocked_category_ids', group: 'Canais', label: 'Categorias onde o /anuncio não pode publicar', help: 'Por exemplo EQUIPE e PORTARIA.', kind: 'categories', default: '' },
+  { key: 'announcement_role_ids', group: 'Cargos', label: 'Quem pode usar /anuncio', kind: 'roles', default: '' },
+  { key: 'team_role_ids', group: 'Cargos', label: 'Equipe (quem pode receber pontos)', kind: 'roles', default: '' },
+  { key: 'team_points_role_ids', group: 'Cargos', label: 'Quem pode dar pontos à equipe', help: 'Vazio usa a Staff (geral). Ninguém pode dar pontos a si próprio.', kind: 'roles', default: '' },
+  { key: 'ranking_reset_role_ids', group: 'Cargos', label: 'Quem pode reiniciar o ranking da equipe', help: 'Vazio: só administradores.', kind: 'roles', default: '' },
+  { key: 'possible_rares_mention_role_id', group: 'Cargos', label: 'Cargo a mencionar em novos raros', help: 'Opcional.', kind: 'role', default: '' },
+
+  { key: 'welcome_title', group: 'Boas-vindas', label: 'Título', kind: 'text', default: 'Bem-vindo(a) ao Império Habblet!', max: 256 },
+  { key: 'welcome_message', group: 'Boas-vindas', label: 'Mensagem', help: 'Variáveis: {user}, {server}, {memberCount}, {verificationChannel}.', kind: 'textarea', max: 2000,
+    default: 'Olá {user}! É um prazer ter-te connosco.\n\nPara teres acesso ao servidor, dirige-te a {verificationChannel} e conclui a verificação da tua conta.' },
+  { key: 'welcome_image_url', group: 'Boas-vindas', label: 'Imagem', kind: 'url', default: '' },
+
+  { key: 'verification_title', group: 'Verificação', label: 'Título', kind: 'text', default: 'Verificação de conta', max: 256 },
+  { key: 'verification_instructions', group: 'Verificação', label: 'Instruções', kind: 'textarea', max: 3500,
+    default: 'Para teres acesso ao servidor:\n\n**1.** Clica em **Iniciar verificação** e escreve o teu nick do Habblet.\n**2.** Abre-se um ticket privado, só entre ti e a staff.\n**3.** Envia lá um print da tua **tela inteira** com o teu perfil do Habblet aberto e a sessão iniciada.\n**4.** Um moderador confirma e recebes acesso.' },
+  { key: 'verification_ticket_message', group: 'Verificação', label: 'Mensagem dentro do ticket', help: 'Variável: {nick}.', kind: 'textarea', max: 3500,
+    default: 'Olá! Nick indicado: **{nick}**.\n\nEnvia aqui **um print da tua tela inteira** (o ecrã todo, não só uma parte), com:\n• o teu perfil do Habblet aberto e a sessão iniciada;\n• a barra de tarefas e o relógio do computador visíveis.\n\nPrints cortados ou editados são recusados. Um moderador vai responder aqui.' },
+  { key: 'verification_example_image_url', group: 'Verificação', label: 'Imagem de exemplo', kind: 'url', default: '' },
+  { key: 'verification_reject_dm', group: 'Verificação', label: 'Mensagem privada na rejeição', help: 'Enviada antes da expulsão. Deixar vazio para não enviar.', kind: 'textarea', max: 1500,
+    default: 'A tua verificação no Império Habblet foi rejeitada. Se achares que foi um engano, podes voltar a entrar com um novo convite.' },
+
+  { key: 'verification_auto_enabled', group: 'Verificação', label: 'Verificação automática por código', help: 'Desligada: a verificação é só por print num ticket. Se ligar, precisa da consulta de perfis do Habblet no .env.', kind: 'toggle', default: '' },
+  { key: 'verification_auto_instructions', group: 'Verificação', label: 'Instruções da verificação automática', kind: 'textarea', max: 1500,
+    default: '**Verificação automática (recomendada)**\n**1.** Clica em **Iniciar verificação automática** e escreve o teu nick do Habblet.\n**2.** O bot dá-te um código só teu, no formato `IH-XXXXXX`.\n**3.** Põe esse código na **missão** do teu personagem no Habblet.\n**4.** Volta aqui e clica em **Já pus o código**. Os cargos são atribuídos na hora.\n\nO código só funciona para ti e expira em 15 minutos. Nunca ponhas na missão um código que outra pessoa te tenha enviado.' },
+  { key: 'verification_min_discord_days', group: 'Verificação', label: 'Idade mínima da conta do Discord (dias)', help: 'Contas mais recentes não podem usar a verificação automática e passam pela staff. 0 desliga.', kind: 'number', default: '7', min: 0, max: 3650 },
+  { key: 'verification_min_habblet_days', group: 'Verificação', label: 'Idade mínima da conta do Habblet (dias)', help: 'Contas do Habblet mais recentes, ou sem data conhecida, passam pela staff. 0 desliga.', kind: 'number', default: '0', min: 0, max: 3650 },
+  { key: 'verification_lock_nickname', group: 'Verificação', label: 'Bloquear o nickname dos verificados', help: 'Se um membro verificado mudar o apelido no Discord, o bot repõe o nick do Habblet.', kind: 'toggle', default: '1' },
+
+  { key: 'site_rankings', group: 'Rankings', label: 'Rankings do site a mostrar', help: 'Separados por vírgula, pela ordem em que aparecem: recordes, tempo-online, conquistas, emblemas.', kind: 'text', default: 'recordes,tempo-online', max: 200 },
+  { key: 'team_ranking_title', group: 'Rankings', label: 'Título do ranking da equipe', kind: 'text', default: 'Ranking de Missões Cumpridas — Equipe Império Habblet', max: 256 },
+
+  { key: 'tickets_title', group: 'Tickets', label: 'Título da Central', kind: 'text', default: 'Central de Atendimento do Império Habblet', max: 256 },
+  { key: 'tickets_description', group: 'Tickets', label: 'Texto da Central', kind: 'textarea', max: 3500,
+    default: 'Precisas de ajuda? Clica em **Abrir Ticket** e escolhe o tipo de atendimento. Será criado um canal privado entre ti e a staff.\n\n**Alteração de Nick** — mudança de nickname\n**Ajuda e Dúvidas** — suporte geral sobre o servidor\n**Solicitação de Cargo** — Vendedor, Colecionador, etc.\n**Outros** — qualquer outro assunto' },
+  { key: 'tickets_image_url', group: 'Tickets', label: 'Imagem da Central', kind: 'url', default: '' },
+  { key: 'ticket_opening_message', group: 'Tickets', label: 'Mensagem ao abrir um ticket', help: 'Variáveis: {user}, {category}.', kind: 'textarea', max: 2000,
+    default: 'Olá {user}! Descreve o teu pedido em **{category}** com o máximo de detalhe. A staff responderá assim que possível.' },
+
+  { key: 'embed_color', group: 'Aparência', label: 'Cor dos embeds', kind: 'color', default: '#C9A227' },
+  { key: 'embed_footer', group: 'Aparência', label: 'Rodapé dos embeds', kind: 'text', default: 'Império Habblet', max: 200 },
+  { key: 'embed_footer_icon_url', group: 'Aparência', label: 'Ícone do rodapé', kind: 'url', default: '' },
+  { key: 'announcement_footer', group: 'Aparência', label: 'Rodapé dos anúncios', help: 'Vazio usa o rodapé geral.', kind: 'text', default: '', max: 200 },
+];
+
+const DEFS = new Map(SETTINGS.map((s) => [s.key, s]));
+
+export class Settings {
+  private cache = new Map<string, string>();
+
+  constructor(private readonly db: Db) {
+    const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+    for (const row of rows) this.cache.set(row.key, row.value);
+  }
+
+  get(key: string): string {
+    const def = DEFS.get(key);
+    if (!def) throw new Error(`Configuração desconhecida: ${key}`);
+    return this.cache.get(key) ?? def.default;
+  }
+
+  flag(key: string): boolean {
+    return this.get(key) === '1';
+  }
+
+  int(key: string): number {
+    const value = Number.parseInt(this.get(key), 10);
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  /** Lista de IDs guardada como texto separado por vírgulas. */
+  ids(key: string): string[] {
+    return this.get(key).split(',').filter(Boolean);
+  }
+
+  staffRoles(specificKey: string): string[] {
+    const specific = this.ids(specificKey);
+    return specific.length > 0 ? specific : this.ids('staff_role_ids');
+  }
+
+  /** Grava várias alterações de uma vez e devolve as chaves que mudaram. */
+  setMany(values: Record<string, string>): string[] {
+    const changed: string[] = [];
+    const upsert = this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    this.db.exec('BEGIN');
+    try {
+      for (const [key, value] of Object.entries(values)) {
+        if (!DEFS.has(key)) throw new Error(`Configuração desconhecida: ${key}`);
+        if (this.get(key) === value) continue;
+        upsert.run(key, value);
+        changed.push(key);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    for (const key of changed) this.cache.set(key, values[key]!);
+    return changed;
+  }
+}
+
+export function renderTemplate(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => vars[name] ?? match);
+}

@@ -1,0 +1,288 @@
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { AuditLog } from '../audit.js';
+import type { Db } from '../db.js';
+import { safeUrl } from '../lib/format.js';
+import { safeEqual, verifySignature } from '../lib/signature.js';
+import { SETTINGS, type Settings } from '../settings.js';
+import { renderLogin, renderSettings, type DirectoryData } from './views.js';
+
+export interface GuildDirectory {
+  load(): Promise<DirectoryData>;
+}
+
+export const siteEventSchema = z.object({
+  id: z.string().min(1).max(200),
+  type: z.string().min(1).max(100),
+  data: z.object({ id: z.union([z.string().min(1), z.number()]).transform(String).optional() }).loose().default({}),
+});
+export type SiteEvent = z.infer<typeof siteEventSchema>;
+
+export interface ServerOptions {
+  db: Db;
+  settings: Settings;
+  audit: Pick<AuditLog, 'log' | 'error'>;
+  directory: GuildDirectory;
+  adminPassword: string;
+  sessionSecret: string;
+  webhookSecret?: string;
+  trustProxy: boolean;
+  cookieSecure: boolean;
+  onSiteEvent: (event: SiteEvent) => Promise<void>;
+  onSettingsChanged: () => Promise<void>;
+  isDiscordReady: () => boolean;
+}
+
+const COOKIE = 'imperio_admin';
+const SESSION_MS = 12 * 60 * 60_000;
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_WINDOW_MS = 15 * 60_000;
+
+function hmac(secret: string, value: string): string {
+  return createHmac('sha256', secret).update(value).digest('base64url');
+}
+
+export function createSession(secret: string, nowMs = Date.now()): string {
+  const payload = `${nowMs + SESSION_MS}.${randomBytes(16).toString('base64url')}`;
+  return `${payload}.${hmac(secret, payload)}`;
+}
+
+export function isValidSession(secret: string, token: string | undefined, nowMs = Date.now()): boolean {
+  if (!token) return false;
+  const cut = token.lastIndexOf('.');
+  if (cut < 0) return false;
+  const payload = token.slice(0, cut);
+  if (!safeEqual(hmac(secret, payload), token.slice(cut + 1))) return false;
+  const expires = Number(payload.split('.')[0]);
+  return Number.isFinite(expires) && expires > nowMs;
+}
+
+function readCookie(request: FastifyRequest, name: string): string | undefined {
+  for (const part of (request.headers.cookie ?? '').split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return rest.join('=');
+  }
+  return undefined;
+}
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+export interface ValidationResult {
+  values: Record<string, string>;
+  errors: Record<string, string>;
+}
+
+/** Só aceita canais e cargos que existem de facto no servidor. */
+export function validateSettings(form: URLSearchParams, directory: DirectoryData): ValidationResult {
+  const values: Record<string, string> = {};
+  const errors: Record<string, string> = {};
+  const textChannels = new Set(directory.channels.filter((c) => c.type === 'text').map((c) => c.id));
+  const categories = new Set(directory.channels.filter((c) => c.type === 'category').map((c) => c.id));
+  const roles = new Set(directory.roles.map((r) => r.id));
+
+  for (const def of SETTINGS) {
+    const raw = (form.get(def.key) ?? '').replace(/\r\n/g, '\n').trim();
+    switch (def.kind) {
+      case 'channel':
+        if (raw && !textChannels.has(raw)) errors[def.key] = 'Canal inválido.';
+        values[def.key] = raw;
+        break;
+      case 'category':
+        if (raw && !categories.has(raw)) errors[def.key] = 'Categoria inválida.';
+        values[def.key] = raw;
+        break;
+      case 'role':
+        if (raw && !roles.has(raw)) errors[def.key] = 'Cargo inválido.';
+        values[def.key] = raw;
+        break;
+      case 'roles': {
+        const list = [...new Set(form.getAll(def.key))];
+        if (list.some((id) => !roles.has(id))) errors[def.key] = 'Cargo inválido.';
+        values[def.key] = list.join(',');
+        break;
+      }
+      case 'categories': {
+        const list = [...new Set(form.getAll(def.key))];
+        if (list.some((id) => !categories.has(id))) errors[def.key] = 'Categoria inválida.';
+        values[def.key] = list.join(',');
+        break;
+      }
+      case 'url':
+        if (raw && !safeUrl(raw)) errors[def.key] = 'Indica um link http(s) válido.';
+        values[def.key] = raw;
+        break;
+      case 'color':
+        if (!/^#[0-9a-fA-F]{6}$/.test(raw)) errors[def.key] = 'Usa o formato #RRGGBB.';
+        values[def.key] = raw;
+        break;
+      case 'toggle':
+        values[def.key] = raw === '1' ? '1' : '';
+        break;
+      case 'number': {
+        if (raw === '') {
+          values[def.key] = def.default;
+          break;
+        }
+        const n = Number(raw);
+        if (!/^\d+$/.test(raw) || n < (def.min ?? 0) || (def.max !== undefined && n > def.max)) {
+          errors[def.key] = `Indica um número inteiro entre ${def.min ?? 0} e ${def.max ?? '∞'}.`;
+        }
+        values[def.key] = raw;
+        break;
+      }
+      default:
+        if (def.max && raw.length > def.max) errors[def.key] = `Máximo de ${def.max} caracteres.`;
+        values[def.key] = raw;
+    }
+  }
+  return { values, errors };
+}
+
+export function buildServer(options: ServerOptions): FastifyInstance {
+  const { db, settings, audit, directory } = options;
+  const app = Fastify({ logger: false, bodyLimit: 512 * 1024, trustProxy: options.trustProxy });
+  const loginFails = new Map<string, { count: number; first: number }>();
+
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, new URLSearchParams(body as string)));
+
+  app.addHook('onSend', async (request, reply) => {
+    if (!request.url.startsWith('/admin')) return;
+    void reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    void reply.header('X-Content-Type-Options', 'nosniff');
+    void reply.header('Referrer-Policy', 'no-referrer');
+    void reply.header('Cache-Control', 'no-store');
+  });
+
+  app.get('/health', async () => ({ status: 'ok', discord: options.isDiscordReady() }));
+
+  // --- Site → Discord ---
+  app.post('/webhooks/site', async (request, reply) => {
+    if (!options.webhookSecret) return reply.code(503).send({ error: 'webhook_not_configured' });
+    const raw = request.body;
+    if (!Buffer.isBuffer(raw)) return reply.code(415).send({ error: 'json_required' });
+    const header = (name: string) => {
+      const value = request.headers[name];
+      return typeof value === 'string' ? value : undefined;
+    };
+    if (!verifySignature(options.webhookSecret, header('x-imperio-timestamp'), header('x-imperio-signature'), raw)) {
+      return reply.code(401).send({ error: 'invalid_signature' });
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(raw.toString('utf8'));
+    } catch {
+      return reply.code(400).send({ error: 'invalid_json' });
+    }
+    const parsed = siteEventSchema.safeParse(json);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_event' });
+    const event = parsed.data;
+
+    const fresh = db.prepare('INSERT OR IGNORE INTO webhook_events (event_id, received_at) VALUES (?, ?)').run(event.id, Date.now()).changes === 1;
+    if (!fresh) return reply.code(200).send({ status: 'duplicate' });
+
+    // Responde já para o site não ficar à espera do Discord; a sincronização periódica cobre falhas.
+    void options.onSiteEvent(event).catch(async (err: unknown) => {
+      db.prepare('DELETE FROM webhook_events WHERE event_id = ?').run(event.id);
+      await audit.error(`site-event:${event.type}`, `Falha ao processar o evento "${event.type}" do site`, err);
+    });
+    return reply.code(202).send({ status: 'accepted' });
+  });
+
+  // --- Painel ---
+  const authed = (request: FastifyRequest) => isValidSession(options.sessionSecret, readCookie(request, COOKIE));
+  const csrfFor = (request: FastifyRequest) => hmac(options.sessionSecret, `csrf:${readCookie(request, COOKIE) ?? ''}`);
+  const html = (reply: FastifyReply, body: string, code = 200) => reply.code(code).type('text/html; charset=utf-8').send(body);
+  const cookieAttrs = `Path=/admin; HttpOnly; SameSite=Strict${options.cookieSecure ? '; Secure' : ''}`;
+
+  const showPanel = async (request: FastifyRequest, reply: FastifyReply, state: { saved?: boolean; panelsSynced?: boolean; errors?: Record<string, string>; draft?: Record<string, string> } = {}, code = 200) => {
+    let data: DirectoryData;
+    try {
+      data = await directory.load();
+    } catch (err) {
+      await audit.error('admin-directory', 'O painel não conseguiu ler os canais e cargos do servidor', err);
+      return html(reply, renderSettings({ settings, directory: { channels: [], roles: [] }, csrf: csrfFor(request), loadError: true }), 503);
+    }
+    return html(reply, renderSettings({ settings, directory: data, csrf: csrfFor(request), ...state }), code);
+  };
+
+  app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin())));
+
+  app.post('/admin/login', async (request, reply) => {
+    const now = Date.now();
+    const entry = loginFails.get(request.ip);
+    if (entry && now - entry.first < LOGIN_WINDOW_MS && entry.count >= LOGIN_MAX_FAILS) {
+      return html(reply, renderLogin('Demasiadas tentativas. Tenta novamente daqui a 15 minutos.'), 429);
+    }
+    const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+    if (!safeEqual(sha256(form.get('password') ?? ''), sha256(options.adminPassword))) {
+      const fresh = !entry || now - entry.first >= LOGIN_WINDOW_MS;
+      loginFails.set(request.ip, fresh ? { count: 1, first: now } : { count: entry.count + 1, first: entry.first });
+      return html(reply, renderLogin('Palavra-passe incorreta.'), 401);
+    }
+    loginFails.delete(request.ip);
+    void reply.header('Set-Cookie', `${COOKIE}=${createSession(options.sessionSecret, now)}; ${cookieAttrs}; Max-Age=${SESSION_MS / 1000}`);
+    return reply.redirect('/admin', 303);
+  });
+
+  const guard = async (request: FastifyRequest, reply: FastifyReply): Promise<URLSearchParams | null> => {
+    if (!authed(request)) {
+      await reply.redirect('/admin/login', 303);
+      return null;
+    }
+    const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+    if (!safeEqual(form.get('csrf') ?? '', csrfFor(request))) {
+      await html(reply, renderLogin('A sessão expirou. Entra novamente.'), 403);
+      return null;
+    }
+    return form;
+  };
+
+  app.post('/admin/logout', async (request, reply) => {
+    if (!(await guard(request, reply))) return reply;
+    void reply.header('Set-Cookie', `${COOKIE}=; ${cookieAttrs}; Max-Age=0`);
+    return reply.redirect('/admin/login', 303);
+  });
+
+  app.get('/admin', async (request, reply) => {
+    if (!authed(request)) return reply.redirect('/admin/login', 303);
+    const query = request.query as { saved?: string; panels?: string };
+    return showPanel(request, reply, { saved: query.saved === '1', panelsSynced: query.panels === '1' });
+  });
+
+  app.post('/admin/settings', async (request, reply) => {
+    const form = await guard(request, reply);
+    if (!form) return reply;
+    let data: DirectoryData;
+    try {
+      data = await directory.load();
+    } catch {
+      return showPanel(request, reply);
+    }
+    const { values, errors } = validateSettings(form, data);
+    if (Object.keys(errors).length > 0) return showPanel(request, reply, { errors, draft: values }, 422);
+    const changed = settings.setMany(values);
+    if (changed.length > 0) {
+      const labels = changed.map((key) => {
+        const def = SETTINGS.find((s) => s.key === key)!;
+        return `${def.group}: ${def.label}`;
+      });
+      await audit.log('Configuração do bot alterada', 'info', [['Alterações', labels.join('\n')], ['Feito por', 'Painel de administração']]);
+      void options.onSettingsChanged().catch((err: unknown) => audit.error('panel-sync', 'Falha ao atualizar os painéis', err));
+    }
+    return reply.redirect('/admin?saved=1', 303);
+  });
+
+  app.post('/admin/panels/sync', async (request, reply) => {
+    if (!(await guard(request, reply))) return reply;
+    await options.onSettingsChanged();
+    return reply.redirect('/admin?panels=1', 303);
+  });
+
+  app.get('/', async (_request, reply) => reply.redirect('/admin', 303));
+
+  return app;
+}

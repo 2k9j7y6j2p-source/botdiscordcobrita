@@ -1,0 +1,185 @@
+import { ChannelType, Client, Events, GatewayIntentBits } from 'discord.js';
+import { AuditLog } from './audit.js';
+import { registerCommands } from './commands.js';
+import { getGuild, getTextChannel, type AppContext } from './context.js';
+import { openDb } from './db.js';
+import { loadEnv } from './env.js';
+import { syncNews } from './features/news.js';
+import { syncXNews } from './features/xNews.js';
+import { XClient } from './integrations/x.js';
+import { syncPanels } from './features/panels.js';
+import { syncPossibleRares } from './features/possibleRares.js';
+import { handleSiteEvent } from './features/siteEvents.js';
+import { handleChannelDeleted } from './features/tickets.js';
+import { expireVerifyTickets, handleVerificationMemberLeft, handleVerificationMessage } from './features/verification.js';
+import { enforceLinkedNickname, expireChallenges } from './features/autoVerification.js';
+import { logMemberMovement } from './features/moderation.js';
+import { syncSiteRankings, syncTeamRanking } from './features/rankings.js';
+import { handleMemberJoin } from './features/welcome.js';
+import { buildServer } from './http/server.js';
+import type { DirectoryData } from './http/views.js';
+import { handleInteraction } from './interactions.js';
+import { HabbletClient } from './integrations/habblet.js';
+import { HttpSiteApi, RareCatalog } from './integrations/site.js';
+import { LocalRareSource } from './integrations/localRares.js';
+import { Settings } from './settings.js';
+
+const RARES_SYNC_MS = 5 * 60_000;
+const NEWS_SYNC_MS = 10 * 60_000;
+const RANKINGS_SYNC_MS = 5 * 60_000;
+/** De 10 em 10 minutos: cada post novo só é lido (e pago) uma vez. */
+const X_SYNC_MS = 10 * 60_000;
+const EVENT_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
+async function main(): Promise<void> {
+  const env = loadEnv();
+  const db = openDb(env.DATABASE_PATH);
+  const settings = new Settings(db);
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  });
+  const site = env.SITE_API_URL ? new HttpSiteApi(env.SITE_API_URL, env.SITE_API_KEY) : null;
+  const rares = env.RARES_SOURCE === 'site' ? site : new LocalRareSource(env.RARES_FILE, env.RARES_IMAGE_URL, env.RARES_IMAGE_DIR);
+  const ctx: AppContext = {
+    client, env, db, settings, site,
+    rares,
+    // Com o ficheiro, a lista de nomes é relida a cada minuto para apanhar raros novos depressa.
+    catalog: rares ? new RareCatalog(rares, env.RARES_SOURCE === 'arquivo' ? 60_000 : 10 * 60_000) : null,
+    habblet: new HabbletClient({
+      newsUrl: env.HABBLET_NEWS_URL,
+      profileUrl: env.HABBLET_PROFILE_URL,
+      avatarUrl: env.HABBLET_AVATAR_URL,
+      profileLink: env.HABBLET_PROFILE_LINK,
+      apiKey: env.HABBLET_API_KEY,
+    }),
+    audit: new AuditLog(async () => {
+      const channel = await getTextChannel(ctx, settings.get('logs_channel_id'));
+      return channel ? (options) => channel.send(options) : null;
+    }),
+  };
+
+  /** Um erro num evento nunca derruba o bot; fica registado no canal de logs. */
+  const guarded = (key: string, title: string, task: () => Promise<unknown>) =>
+    task().catch((err: unknown) => ctx.audit.error(key, title, err));
+
+  const every = (ms: number, key: string, title: string, task: () => Promise<unknown>) => {
+    let running = false;
+    const tick = async () => {
+      if (running) return;
+      running = true;
+      await guarded(key, title, task);
+      running = false;
+    };
+    setInterval(() => void tick(), ms).unref();
+    return tick;
+  };
+
+  const server = buildServer({
+    db, settings,
+    audit: ctx.audit,
+    adminPassword: env.ADMIN_PASSWORD,
+    sessionSecret: env.SESSION_SECRET,
+    webhookSecret: env.SITE_WEBHOOK_SECRET,
+    trustProxy: env.TRUST_PROXY,
+    cookieSecure: env.COOKIE_SECURE,
+    isDiscordReady: () => client.isReady(),
+    onSiteEvent: (event) => handleSiteEvent(ctx, event),
+    onSettingsChanged: async () => {
+      await syncPanels(ctx);
+      await guarded('team-ranking', 'Falha ao atualizar o ranking da equipe', () => syncTeamRanking(ctx));
+      every(15 * 60_000, 'verify-expire', 'Falha ao fechar tickets de verificação esquecidos', () => expireVerifyTickets(ctx));
+      await guarded('site-rankings', 'Falha ao atualizar os rankings do site', () => syncSiteRankings(ctx));
+    },
+    directory: {
+      async load() {
+        const guild = await getGuild(ctx);
+        const [channels, roles] = await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
+        const list: DirectoryData['channels'] = [];
+        for (const c of channels.values()) {
+          if (c?.type === ChannelType.GuildCategory) list.push({ id: c.id, name: c.name, type: 'category' });
+          else if (c?.type === ChannelType.GuildText || c?.type === ChannelType.GuildAnnouncement) list.push({ id: c.id, name: c.name, type: 'text' });
+        }
+        list.sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+        return {
+          channels: list,
+          roles: [...roles.values()]
+            .filter((r) => r.id !== guild.id && !r.managed)
+            .sort((a, b) => b.position - a.position)
+            .map((r) => ({ id: r.id, name: r.name })),
+        };
+      },
+    },
+  });
+
+  client.once(Events.ClientReady, (ready) => {
+    void (async () => {
+      console.info(`Ligado como ${ready.user.tag}`);
+      // Cada etapa falha sozinha: um site em baixo não pode impedir o painel de abrir.
+      if (env.REGISTER_COMMANDS) await guarded('commands', 'Falha ao registar os comandos', () => registerCommands(env));
+      else console.info('Modo silencioso: comandos não registados neste servidor.');
+      await guarded('panels', 'Falha ao publicar as mensagens fixas', () => syncPanels(ctx));
+      const rares = every(RARES_SYNC_MS, 'site-sync', 'Falha ao sincronizar os possíveis raros', () => syncPossibleRares(ctx));
+      const news = every(NEWS_SYNC_MS, 'habblet-news', 'Falha ao consultar as notícias do Habblet', () => syncNews(ctx));
+      const xClient = env.X_BEARER_TOKEN ? new XClient(env.X_BEARER_TOKEN) : null;
+      const xSources = xClient ? env.X_NEWS_ACCOUNTS.split(',').map((u) => ({ client: xClient, username: u.trim() })) : [];
+      const xNews = every(X_SYNC_MS, 'x-news', 'Falha ao ler os posts do X', () => syncXNews(ctx, xSources));
+      const rankings = every(RANKINGS_SYNC_MS, 'site-rankings', 'Falha ao atualizar os rankings do site', () => syncSiteRankings(ctx));
+      await guarded('team-ranking', 'Falha ao atualizar o ranking da equipe', () => syncTeamRanking(ctx));
+      every(24 * 60 * 60_000, 'cleanup', 'Falha na limpeza', async () => {
+        db.prepare('DELETE FROM webhook_events WHERE received_at < ?').run(Date.now() - EVENT_RETENTION_MS);
+        expireChallenges(ctx);
+      });
+      // A primeira sincronização corre antes de abrir o webhook, para os raros antigos ficarem como vistos.
+      await rares();
+      await news();
+      await xNews();
+      await rankings();
+      await guarded('http', 'Falha ao abrir o painel e o webhook', async () => {
+        await server.listen({ host: env.HTTP_HOST, port: env.HTTP_PORT });
+        console.info(`Painel e webhook em http://${env.HTTP_HOST}:${env.HTTP_PORT}`);
+      });
+    })();
+  });
+
+  const inGuild = (guildId: string | null) => guildId === env.DISCORD_GUILD_ID;
+
+  client.on(Events.InteractionCreate, (interaction) => void handleInteraction(ctx, interaction));
+  client.on(Events.GuildMemberAdd, (member) => {
+    if (!inGuild(member.guild.id)) return;
+    void guarded('welcome', 'Falha ao publicar as boas-vindas', () => handleMemberJoin(ctx, member));
+    void guarded('member-log', 'Falha ao registar uma entrada', () => logMemberMovement(ctx, member, 'join'));
+  });
+  client.on(Events.GuildMemberRemove, (member) => {
+    if (!inGuild(member.guild.id)) return;
+    void guarded('member-left', 'Falha ao tratar a saída de um membro', () => handleVerificationMemberLeft(ctx, member));
+    void guarded('member-log', 'Falha ao registar uma saída', () => logMemberMovement(ctx, member, 'leave'));
+  });
+  client.on(Events.GuildMemberUpdate, (before, after) => {
+    if (!inGuild(after.guild.id)) return;
+    // Só interessa quando o apelido muda; mudanças de cargos não disparam nada.
+    if (!before.partial && before.nickname === after.nickname) return;
+    void guarded('nick-lock', 'Falha ao verificar o apelido de um membro', () => enforceLinkedNickname(ctx, after));
+  });
+  client.on(Events.MessageCreate, (message) => {
+    if (message.inGuild() && inGuild(message.guildId)) void guarded('verify-message', 'Falha ao processar um pedido de verificação', () => handleVerificationMessage(ctx, message));
+  });
+  client.on(Events.ChannelDelete, (channel) => void guarded('channel-delete', 'Falha ao tratar um canal eliminado', () => handleChannelDeleted(ctx, channel)));
+  client.on(Events.Error, (err) => console.error('[discord]', err));
+
+  const shutdown = async () => {
+    await server.close().catch(() => undefined);
+    await client.destroy();
+    db.close();
+    process.exit(0);
+  };
+  process.once('SIGTERM', () => void shutdown());
+  process.once('SIGINT', () => void shutdown());
+  process.on('unhandledRejection', (err) => void ctx.audit.error('unhandled', 'Erro não tratado', err));
+
+  await client.login(env.DISCORD_TOKEN);
+}
+
+main().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});
