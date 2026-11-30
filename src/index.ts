@@ -28,6 +28,7 @@ import { LocalRareSource, readCatalogFile } from './integrations/localRares.js';
 import { sincronizarCatalogo } from './features/prices.js';
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { Settings } from './settings.js';
 
 // Em hosts que arrancam só com `node dist/index.js` (ShardCloud, por exemplo), lê o .env da pasta.
@@ -100,6 +101,7 @@ async function main(): Promise<void> {
     trustProxy: env.TRUST_PROXY,
     cookieSecure: env.COOKIE_SECURE,
     isDiscordReady: () => client.isReady(),
+    uploadsDir: join(dirname(env.DATABASE_PATH), 'uploads'),
     onSiteEvent: (event) => handleSiteEvent(ctx, event),
     onSettingsChanged: async () => {
       await syncPanels(ctx);
@@ -118,6 +120,7 @@ async function main(): Promise<void> {
         }
         list.sort((a, b) => a.name.localeCompare(b.name, 'pt'));
         return {
+          guild: { name: guild.name, memberCount: guild.memberCount },
           channels: list,
           roles: [...roles.values()]
             .filter((r) => r.id !== guild.id && !r.managed)

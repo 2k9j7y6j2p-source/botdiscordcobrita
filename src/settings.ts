@@ -1,6 +1,6 @@
 import type { Db } from './db.js';
 
-export type SettingKind = 'channel' | 'channels' | 'category' | 'categories' | 'role' | 'roles' | 'text' | 'textarea' | 'url' | 'color' | 'toggle' | 'number';
+export type SettingKind = 'channel' | 'channels' | 'category' | 'categories' | 'role' | 'roles' | 'text' | 'textarea' | 'url' | 'color' | 'toggle' | 'number' | 'image';
 
 export interface SettingDef {
   key: string;
@@ -47,14 +47,14 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'welcome_title', group: 'Boas-vindas', label: 'Título', kind: 'text', default: 'Bem-vindo(a) ao Império Habblet!', max: 256 },
   { key: 'welcome_message', group: 'Boas-vindas', label: 'Mensagem', help: 'Variáveis: {user}, {server}, {memberCount}, {verificationChannel}.', kind: 'textarea', max: 2000,
     default: 'Olá {user}! É um prazer ter-te connosco.\n\nPara teres acesso ao servidor, dirige-te a {verificationChannel} e conclui a verificação da tua conta.' },
-  { key: 'welcome_image_url', group: 'Boas-vindas', label: 'Imagem', kind: 'url', default: '' },
+  { key: 'welcome_image_url', group: 'Boas-vindas', label: 'Imagem', help: 'Banner mostrado na mensagem de boas-vindas.', kind: 'image', default: '' },
 
   { key: 'verification_title', group: 'Verificação', label: 'Título', kind: 'text', default: 'Verificação de conta', max: 256 },
   { key: 'verification_instructions', group: 'Verificação', label: 'Instruções', kind: 'textarea', max: 3500,
     default: 'Para teres acesso ao servidor:\n\n**1.** Clica em **Iniciar verificação** e escreve o teu nick do Habblet.\n**2.** Abre-se um ticket privado, só entre ti e a staff.\n**3.** Envia lá um print da tua **tela inteira** com o teu perfil do Habblet aberto e a sessão iniciada.\n**4.** Um moderador confirma e recebes acesso.' },
   { key: 'verification_ticket_message', group: 'Verificação', label: 'Mensagem dentro do ticket', help: 'Variável: {nick}.', kind: 'textarea', max: 3500,
     default: 'Olá! Nick indicado: **{nick}**.\n\nEnvia aqui **um print da tua tela inteira** (o ecrã todo, não só uma parte), com:\n• o teu perfil do Habblet aberto e a sessão iniciada;\n• a barra de tarefas e o relógio do computador visíveis.\n\nPrints cortados ou editados são recusados. Um moderador vai responder aqui.' },
-  { key: 'verification_example_image_url', group: 'Verificação', label: 'Imagem de exemplo', kind: 'url', default: '' },
+  { key: 'verification_example_image_url', group: 'Verificação', label: 'Imagem de exemplo', help: 'Exemplo de print mostrado na mensagem de verificação.', kind: 'image', default: '' },
   { key: 'verification_reject_dm', group: 'Verificação', label: 'Mensagem privada na rejeição', help: 'Enviada antes da expulsão. Deixar vazio para não enviar.', kind: 'textarea', max: 1500,
     default: 'A tua verificação no Império Habblet foi rejeitada. Se achares que foi um engano, podes voltar a entrar com um novo convite.' },
 
@@ -71,13 +71,13 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'tickets_title', group: 'Tickets', label: 'Título da Central', kind: 'text', default: 'Central de Atendimento do Império Habblet', max: 256 },
   { key: 'tickets_description', group: 'Tickets', label: 'Texto da Central', kind: 'textarea', max: 3500,
     default: 'Precisas de ajuda? Clica em **Abrir Ticket** e escolhe o tipo de atendimento. Será criado um canal privado entre ti e a staff.\n\n**Alteração de Nick** — mudança de nickname\n**Ajuda e Dúvidas** — suporte geral sobre o servidor\n**Solicitação de Cargo** — Vendedor, Colecionador, etc.\n**Outros** — qualquer outro assunto' },
-  { key: 'tickets_image_url', group: 'Tickets', label: 'Imagem da Central', kind: 'url', default: '' },
+  { key: 'tickets_image_url', group: 'Tickets', label: 'Imagem da Central', help: 'Banner da mensagem da Central de Atendimento.', kind: 'image', default: '' },
   { key: 'ticket_opening_message', group: 'Tickets', label: 'Mensagem ao abrir um ticket', help: 'Variáveis: {user}, {category}.', kind: 'textarea', max: 2000,
     default: 'Olá {user}! Descreve o teu pedido em **{category}** com o máximo de detalhe. A staff responderá assim que possível.' },
 
   { key: 'embed_color', group: 'Aparência', label: 'Cor dos embeds', kind: 'color', default: '#C9A227' },
   { key: 'embed_footer', group: 'Aparência', label: 'Rodapé dos embeds', kind: 'text', default: 'Império Habblet', max: 200 },
-  { key: 'embed_footer_icon_url', group: 'Aparência', label: 'Ícone do rodapé', kind: 'url', default: '' },
+  { key: 'embed_footer_icon_url', group: 'Aparência', label: 'Ícone do rodapé', help: 'Ícone pequeno ao lado do rodapé. De preferência quadrado.', kind: 'image', default: '' },
   { key: 'announcement_footer', group: 'Aparência', label: 'Rodapé dos anúncios', help: 'Vazio usa o rodapé geral.', kind: 'text', default: '', max: 200 },
 ];
 

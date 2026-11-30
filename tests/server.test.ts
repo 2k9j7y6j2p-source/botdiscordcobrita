@@ -1,6 +1,9 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../src/db.js';
-import { buildServer, createSession, isValidSession, validateSettings } from '../src/http/server.js';
+import { buildServer, createSession, imageExtension, isValidSession, validateSettings } from '../src/http/server.js';
 import { signPayload } from '../src/lib/signature.js';
 import { Settings } from '../src/settings.js';
 
@@ -24,6 +27,7 @@ function setup() {
     trustProxy: false, cookieSecure: true,
     isDiscordReady: () => true, onSiteEvent, onSettingsChanged,
     directory: { load: async () => directoryData },
+    uploadsDir: mkdtempSync(join(tmpdir(), 'painel-uploads-')),
   });
   return { app, db, settings, audit, onSiteEvent, onSettingsChanged };
 }
@@ -163,5 +167,55 @@ describe('painel de administração', () => {
   });
   it('a saúde do serviço não exige sessão', async () => {
     expect((await t.app.inject({ url: '/health' })).json()).toEqual({ status: 'ok', discord: true });
+  });
+});
+
+describe('imagens do painel', () => {
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+  const upload = (body: Buffer, headers: Record<string, string>) => t.app.inject({ method: 'POST', url: '/admin/upload', payload: body, headers });
+
+  it('reconhece o formato pelos primeiros bytes', () => {
+    expect(imageExtension(png)).toBe('png');
+    expect(imageExtension(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe('jpg');
+    expect(imageExtension(Buffer.from('<svg onload=alert(1)>xxxxxxxx'))).toBeNull();
+  });
+
+  it('guarda a imagem enviada e serve-a publicamente', async () => {
+    const { cookie, csrf } = await login();
+    const res = await upload(png, { cookie, 'x-csrf': csrf, 'content-type': 'image/png' });
+    expect(res.statusCode).toBe(200);
+    const url = res.json<{ url: string }>().url;
+    expect(url).toMatch(/^http:\/\/[^/]+\/media\/[a-f0-9]{16}\.png$/);
+    const media = await t.app.inject({ url: new URL(url).pathname });
+    expect(media.statusCode).toBe(200);
+    expect(media.headers['content-type']).toBe('image/png');
+    expect(media.rawPayload.equals(png)).toBe(true);
+  });
+
+  it('recusa envios sem sessão, sem CSRF ou que não sejam imagens', async () => {
+    expect((await upload(png, { 'content-type': 'image/png' })).statusCode).toBe(401);
+    const { cookie, csrf } = await login();
+    expect((await upload(png, { cookie, 'x-csrf': 'errado', 'content-type': 'image/png' })).statusCode).toBe(403);
+    expect((await upload(Buffer.from('<svg>xxxxxxxxxxxx</svg>'), { cookie, 'x-csrf': csrf, 'content-type': 'image/svg+xml' })).statusCode).toBe(415);
+  });
+
+  it('não serve nomes fora do padrão (sem sair da pasta)', async () => {
+    expect((await t.app.inject({ url: '/media/..%2F..%2Fbot.sqlite' })).statusCode).toBe(404);
+    expect((await t.app.inject({ url: '/media/0123456789abcdef.png' })).statusCode).toBe(404);
+  });
+
+  it('o campo de imagem aceita um endereço e recusa texto solto', () => {
+    const ok = validateSettings(new URLSearchParams({ welcome_image_url: 'https://exemplo.com/media/a.png', embed_color: '#C9A227' }), directoryData);
+    expect(ok.errors.welcome_image_url).toBeUndefined();
+    const bad = validateSettings(new URLSearchParams({ welcome_image_url: 'javascript:alert(1)', embed_color: '#C9A227' }), directoryData);
+    expect(bad.errors.welcome_image_url).toBeDefined();
+  });
+
+  it('o painel e o script carregam do próprio bot', async () => {
+    const { page } = await login();
+    expect(page.body).toContain('src="/admin/painel.js"');
+    expect(page.body).not.toMatch(/src="https?:/);
+    expect(page.headers['content-security-policy']).toContain("script-src 'self'");
+    expect((await t.app.inject({ url: '/admin/painel.js' })).statusCode).toBe(200);
   });
 });
