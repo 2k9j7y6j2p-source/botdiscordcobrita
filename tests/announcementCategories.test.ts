@@ -28,6 +28,23 @@ describe('/anuncio e categorias bloqueadas', () => {
     }
   });
 
+  it('recusa o canal 📋┇regras (bloqueado por omissão) e outros canais marcados no painel', async () => {
+    const { ctx, settings } = fakeContext();
+    settings.setMany({ staff_role_ids: 'staff' });
+    const regras = { ...channel('comunidade'), id: '1514253109466103809', toString: () => '<#regras>' };
+    const i = command(regras);
+    await handleAnnouncementCommand(ctx, i);
+    expect(i.reply.mock.calls[0][0].content).toContain('Não é possível publicar anúncios em <#regras>');
+    expect(i.showModal).not.toHaveBeenCalled();
+    settings.setMany({ announcement_blocked_channel_ids: 'c' });
+    const outro = command(channel('comunidade'));
+    await handleAnnouncementCommand(ctx, outro);
+    expect(outro.showModal).not.toHaveBeenCalled();
+    const liberado = command(regras);
+    await handleAnnouncementCommand(ctx, liberado);
+    expect(liberado.showModal).toHaveBeenCalledOnce();
+  });
+
   it('o painel aceita vários canais de texto para as notícias do X, só se existirem', () => {
     const directory = { channels: [{ id: 'geral', name: 'chat-geral', type: 'text' as const }, { id: 'tw', name: 'twitter', type: 'text' as const }, { id: 'cat', name: 'CAT', type: 'category' as const }], roles: [] };
     const ok = validateSettings(new URLSearchParams([['embed_color', '#C9A227'], ['x_news_channel_ids', 'geral'], ['x_news_channel_ids', 'tw']]), directory);
