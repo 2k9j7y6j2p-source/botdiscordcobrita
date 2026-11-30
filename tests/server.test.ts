@@ -267,3 +267,46 @@ describe('anúncio geral pelo painel', () => {
     expect(t.announce).not.toHaveBeenCalled();
   });
 });
+
+describe('página do Assistente de Construção', () => {
+  const raw = [
+    '// ==UserScript==',
+    '// @name Assistente de Construção',
+    '// @updateURL https://raw.githubusercontent.com/2k9j7y6j2p-source/copiador-de-quarto/main/copiador-de-quarto.user.js',
+    '// @downloadURL https://raw.githubusercontent.com/2k9j7y6j2p-source/copiador-de-quarto/main/copiador-de-quarto.user.js',
+    '// ==/UserScript==',
+    'console.log(1);',
+  ].join('\n');
+
+  it('a vitrine é pública e aponta para o instalador', async () => {
+    const res = await t.app.inject({ url: '/assistente' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.body).toContain('href="/assistente-de-construcao.user.js"');
+    expect(res.body).toContain('regras do Habblet');
+  });
+
+  it('serve o userscript e aponta as atualizações para o próprio domínio', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, text: async () => raw })));
+    try {
+      const res = await t.app.inject({ url: '/assistente-de-construcao.user.js' });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toContain('text/javascript');
+      expect(res.body).toContain('==UserScript==');
+      expect(res.body).toContain('/assistente-de-construcao.user.js');
+      expect(res.body).not.toContain('raw.githubusercontent.com');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('avisa quando o GitHub não responde e não há cópia', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, text: async () => '' })));
+    try {
+      const res = await t.app.inject({ url: '/assistente-claude.user.js' });
+      expect(res.statusCode).toBe(502);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

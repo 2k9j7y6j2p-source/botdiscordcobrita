@@ -11,6 +11,7 @@ import { safeEqual, verifySignature } from '../lib/signature.js';
 import { SETTINGS, type Settings } from '../settings.js';
 import { PANEL_SCRIPT, THEME_SCRIPT } from './panelScript.js';
 import { announceableChannels, renderLogin, renderSettings, type DirectoryData, type SettingsView } from './views.js';
+import { USERSCRIPTS, fetchUserscript, renderScriptPage } from './scriptPage.js';
 
 export { announceableChannels };
 
@@ -233,6 +234,19 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   });
 
   app.get('/health', async () => ({ status: 'ok', discord: options.isDiscordReady() }));
+
+  // --- Página pública do Assistente de Construção (userscript) ---
+  const scriptPage = renderScriptPage();
+  for (const path of ['/assistente', '/instalar', '/script']) {
+    app.get(path, async (_request, reply) => reply.type('text/html; charset=utf-8').header('Cache-Control', 'public, max-age=300').send(scriptPage));
+  }
+  // O próprio userscript, buscado ao vivo no repositório (Tampermonkey instala e atualiza por aqui).
+  for (const name of Object.keys(USERSCRIPTS)) app.get(`/${name}`, async (request, reply) => {
+    const base = `${request.protocol}://${request.host}`;
+    const code = await fetchUserscript(name, base);
+    if (!code) return reply.code(502).type('text/plain; charset=utf-8').send('Não foi possível obter o script agora. Tente novamente daqui a pouco.');
+    return reply.type('text/javascript; charset=utf-8').header('Cache-Control', 'public, max-age=300').send(code);
+  });
 
   // Imagens enviadas pelo painel: públicas, porque o Discord precisa de as abrir para mostrar nos embeds.
   const uploadsDir = options.uploadsDir ?? join('data', 'uploads');
