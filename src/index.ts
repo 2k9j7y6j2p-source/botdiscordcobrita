@@ -29,6 +29,14 @@ import { sincronizarCatalogo } from './features/prices.js';
 import { statSync } from 'node:fs';
 import { Settings } from './settings.js';
 
+// Em hosts que arrancam só com `node dist/index.js` (ShardCloud, por exemplo), lê o .env da pasta.
+// O que já estiver definido (por --env-file ou pelo painel do host) não é substituído.
+try {
+  process.loadEnvFile('.env');
+} catch {
+  // Sem .env: usa só as variáveis do ambiente.
+}
+
 const RARES_SYNC_MS = 5 * 60_000;
 const NEWS_SYNC_MS = 10 * 60_000;
 const RANKINGS_SYNC_MS = 5 * 60_000;
