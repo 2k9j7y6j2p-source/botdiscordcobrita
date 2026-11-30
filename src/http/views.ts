@@ -197,7 +197,7 @@ const EMOJI: Record<string, string> = {
   welcome_channel_id: '👋', verification_channel_id: '🛡️', news_channel_id: '📰', x_news_channel_ids: '🐦', possible_rares_channel_id: '⭐',
   logs_channel_id: '🔒', transcripts_channel_id: '📄', tickets_panel_channel_id: '🎧', tickets_category_id: '🗂️', verification_category_id: '🗂️',
   ranking_channel_id: '🏆', team_ranking_channel_id: '🥇', room_reader_channel_id: '📸', evaluation_channel_id: '💰', member_log_channel_id: '🚪',
-  announcement_blocked_category_ids: '🚫', announcement_blocked_channel_ids: '📋', verified_role_ids: '✅', staff_role_ids: '🛠️', verification_staff_role_ids: '🛡️', ticket_staff_role_ids: '🎫',
+  announcement_blocked_category_ids: '🚫', announcement_blocked_channel_ids: '📋', verified_role_ids: '✅', staff_role_ids: '🛠️', verification_staff_role_ids: '🛡️', ticket_staff_role_ids: '🎫', mediator_role_ids: '🤝',
   announcement_role_ids: '📣', team_role_ids: '👥', team_points_role_ids: '➕', ranking_reset_role_ids: '♻️', trust_role_id: '🤝', trades_for_trust: '🔢',
   possible_rares_mention_role_id: '🔔',
 };

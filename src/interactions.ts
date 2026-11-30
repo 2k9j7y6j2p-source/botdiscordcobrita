@@ -5,7 +5,7 @@ import { handleAutoVerificationButton, handleAutoVerificationModal, handleAutoVe
 import { handleVoteButton } from './features/possibleRares.js';
 import { handleProfile } from './features/profile.js';
 import { handleRareAutocomplete, handleRareSearch, handleRareSelect } from './features/rareSearch.js';
-import { handleTicketButton, handleTicketCategorySelect, handleTicketOpenButton } from './features/tickets.js';
+import { handleMediatorModal, handleTicketButton, handleTicketCategorySelect, handleTicketOpenButton } from './features/tickets.js';
 import { handleVerificationButton, handleVerificationModal, handleVerificationStart, handleVerificationStartModal } from './features/verification.js';
 import { handleVerificationCommand } from './features/verificationAdmin.js';
 import { handleKickCommand, handleMuteCommand } from './features/moderation.js';
@@ -106,6 +106,7 @@ async function route(ctx: AppContext, interaction: Interaction<'cached'>): Promi
     if (interaction.customId.startsWith('verify:nick-modal:')) return handleVerificationModal(ctx, interaction);
     if (interaction.customId === 'vauto:modal') return handleAutoVerificationModal(ctx, interaction);
     if (interaction.customId.startsWith('announce:')) return handleAnnouncementModal(ctx, interaction);
+    if (interaction.customId === 'ticket:mediator') return handleMediatorModal(ctx, interaction);
   }
 }
 

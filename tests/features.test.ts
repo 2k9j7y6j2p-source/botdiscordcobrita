@@ -4,7 +4,7 @@ import { handleAnnouncementModal } from '../src/features/announcements.js';
 import { syncNews } from '../src/features/news.js';
 import { publishPossibleRare, renderPossibleRare, syncPossibleRares, handleVoteButton, voteSummary } from '../src/features/possibleRares.js';
 import { renderRare } from '../src/features/rareSearch.js';
-import { handleChannelDeleted, handleTicketButton, handleTicketCategorySelect, ticketOverwrites } from '../src/features/tickets.js';
+import { handleChannelDeleted, handleMediatorModal, handleTicketButton, handleTicketCategorySelect, ticketOverwrites } from '../src/features/tickets.js';
 import { renderTranscriptHtml } from '../src/features/transcript.js';
 import { handleVerificationButton, handleVerificationMessage } from '../src/features/verification.js';
 import { handleMemberJoin } from '../src/features/welcome.js';
@@ -237,6 +237,41 @@ describe('tickets', () => {
     customId, member: m, user: { id: m.id, tag: `${m.id}#0`, toString: () => `<@${m.id}>` },
     reply: vi.fn(async () => undefined), update: vi.fn(async () => undefined), editReply: vi.fn(async () => undefined),
   }) as any;
+
+  it('Mediador: pede os dados, abre com os mediadores e junta a outra parte', async () => {
+    const h = setup();
+    h.db.prepare(`UPDATE tickets SET status = 'closed'`).run();
+    h.settings.setMany({ mediator_role_ids: 'med' });
+    const pick = { values: ['mediator'], showModal: vi.fn(async () => undefined), update: vi.fn(async () => undefined) } as any;
+    await handleTicketCategorySelect(h.ctx, pick);
+    expect(pick.showModal).toHaveBeenCalledOnce();
+    expect(pick.update).not.toHaveBeenCalled();
+
+    const novo = fakeChannel('med1');
+    const create = vi.fn(async () => novo);
+    const partner = { id: '222222222222222222', user: { username: 'joao', tag: 'joao#0', bot: false }, displayName: 'João', nickname: null, toString: () => '<@222222222222222222>' };
+    const values: Record<string, string> = { raro: 'Trono do Dragão', outra: '<@222222222222222222>', valor: '150c' };
+    const modal = {
+      user: { id: 'u1', tag: 'u1#0', username: 'u1', toString: () => '<@u1>' }, guildId: '1',
+      guild: { channels: { create }, members: { fetch: vi.fn(async () => partner), search: vi.fn() } },
+      fields: { getTextInputValue: (k: string) => values[k]! },
+      deferReply: vi.fn(async () => undefined), editReply: vi.fn(async () => undefined),
+    } as any;
+    await handleMediatorModal(h.ctx, modal);
+    const opts = (create.mock.calls[0] as any[])[0];
+    expect(opts.name).toMatch(/^mediacao-/);
+    expect(opts.permissionOverwrites.map((o: any) => o.id)).toEqual(['1', expect.any(String), 'u1', 'med', '222222222222222222']);
+    const sent = novo.sent[0];
+    expect(sent.content).toContain('<@222222222222222222>');
+    expect(sent.content).toContain('<@&med>');
+    expect(JSON.stringify(sent.embeds[0].toJSON().fields)).toContain('Trono do Dragão');
+    expect(h.db.prepare(`SELECT category FROM tickets WHERE status = 'open'`).get()).toEqual({ category: 'mediator' });
+    // Os mediadores podem fechar o ticket de mediação.
+    const id = (h.db.prepare(`SELECT id FROM tickets WHERE status = 'open'`).get() as any).id;
+    const close = button(`ticket:close:${id}`, member('m', ['med']));
+    await handleTicketButton(h.ctx, close);
+    expect(close.reply.mock.calls[0][0].content).toContain('Fechar este ticket');
+  });
 
   it('o canal só é visível para quem abriu, staff e bot', () => {
     const list = ticketOverwrites('guild', 'bot', 'u1', ['staff']) as any[];

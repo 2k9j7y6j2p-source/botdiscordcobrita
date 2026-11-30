@@ -2,8 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags, OverwriteType,
-  PermissionFlagsBits, StringSelectMenuBuilder,
-  type ButtonInteraction, type DMChannel, type GuildBasedChannel, type NonThreadGuildBasedChannel, type OverwriteResolvable,
+  ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
+  type ButtonInteraction, type GuildMember, type ModalSubmitInteraction, type DMChannel, type GuildBasedChannel, type NonThreadGuildBasedChannel, type OverwriteResolvable,
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import { baseEmbed, getTextChannel, isStaff, type AppContext } from '../context.js';
@@ -12,11 +12,15 @@ import { renderTemplate } from '../settings.js';
 import { fetchAllMessages, inlineImages, renderTranscriptHtml } from './transcript.js';
 
 export const TICKET_CATEGORIES = [
-  { value: 'nick', label: 'Alteração de Nick', description: 'Solicitar a mudança de nickname' },
-  { value: 'help', label: 'Ajuda e Dúvidas', description: 'Suporte geral sobre o servidor' },
-  { value: 'role', label: 'Solicitação de Cargo', description: 'Vendedor, Colecionador, etc.' },
-  { value: 'other', label: 'Outros', description: 'Qualquer outro assunto' },
+  { value: 'nick', label: 'Alteração de Nick', description: 'Solicitar a mudança de nickname', emoji: '📝' },
+  { value: 'help', label: 'Ajuda e Dúvidas', description: 'Suporte geral sobre o servidor', emoji: '❓' },
+  { value: 'role', label: 'Solicitação de Cargo', description: 'Vendedor, Colecionador, etc.', emoji: '🏷️' },
+  { value: 'mediator', label: 'Mediador de Compra/Venda', description: 'Troca segura de raros com um mediador da staff', emoji: '🤝' },
+  { value: 'other', label: 'Outros', description: 'Qualquer outro assunto', emoji: '💬' },
 ] as const;
+
+/** Tickets de mediação: compra e venda de raros com um mediador no meio. */
+export const MEDIATOR_CATEGORY = 'mediator';
 
 export interface TicketRow {
   id: number;
@@ -50,9 +54,17 @@ function ticketStaff(ctx: AppContext): string[] {
   return ctx.settings.staffRoles('ticket_staff_role_ids');
 }
 
-/** Quem pode fechar um ticket: nos de verificação é a staff da verificação. */
+/** Quem atende a mediação: os mediadores e, se não houver, a staff dos tickets. */
+function mediatorStaff(ctx: AppContext): string[] {
+  const mediators = ctx.settings.ids('mediator_role_ids');
+  return mediators.length > 0 ? mediators : ticketStaff(ctx);
+}
+
+/** Quem pode fechar um ticket: nos de verificação é a staff da verificação; na mediação, mediadores e staff. */
 function staffFor(ctx: AppContext, row: TicketRow | undefined): string[] {
-  return row?.category === VERIFY_CATEGORY ? ctx.settings.staffRoles('verification_staff_role_ids') : ticketStaff(ctx);
+  if (row?.category === VERIFY_CATEGORY) return ctx.settings.staffRoles('verification_staff_role_ids');
+  if (row?.category === MEDIATOR_CATEGORY) return [...new Set([...mediatorStaff(ctx), ...ticketStaff(ctx)])];
+  return ticketStaff(ctx);
 }
 
 const MEMBER_ALLOW = [
@@ -80,8 +92,67 @@ export async function handleTicketOpenButton(interaction: ButtonInteraction<'cac
 }
 
 export async function handleTicketCategorySelect(ctx: AppContext, interaction: StringSelectMenuInteraction<'cached'>): Promise<void> {
-  await interaction.update({ content: 'A criar o teu ticket…', components: [] });
   const category = interaction.values[0]!;
+  // Mediação: antes de abrir, pede os dados da troca (o formulário tem de ser a primeira resposta).
+  if (category === MEDIATOR_CATEGORY) {
+    await interaction.showModal(mediatorModal());
+    return;
+  }
+  await interaction.update({ content: 'A criar o teu ticket…', components: [] });
+  await openTicket(ctx, interaction, category);
+}
+
+function mediatorModal(): ModalBuilder {
+  const field = (id: string, label: string, placeholder: string, required: boolean, max: number) =>
+    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder()
+      .setCustomId(id).setLabel(label).setPlaceholder(placeholder).setRequired(required).setMaxLength(max).setStyle(TextInputStyle.Short));
+  return new ModalBuilder().setCustomId('ticket:mediator').setTitle('Mediador de Compra/Venda').addComponents(
+    field('raro', 'Raro(s) da negociação', 'Ex.: Trono do Dragão Dourado', true, 200),
+    field('outra', 'Com quem vai negociar?', 'Nick do Discord ou do Habblet da outra pessoa', true, 100),
+    field('valor', 'Valor combinado (opcional)', 'Ex.: 150c ou troca por outro raro', false, 100),
+  );
+}
+
+/** Procura a outra parte da negociação no servidor, pelo @, ID ou nome. */
+async function findMember(interaction: ModalSubmitInteraction<'cached'>, text: string): Promise<GuildMember | null> {
+  const id = /\d{17,20}/.exec(text)?.[0];
+  if (id) return interaction.guild.members.fetch(id).catch(() => null);
+  const query = text.replace(/^@/, '').trim();
+  if (query.length < 2) return null;
+  const found = await interaction.guild.members.search({ query, limit: 10 }).catch(() => null);
+  const wanted = query.toLowerCase();
+  return found?.find((m) => [m.user.username, m.displayName, m.nickname ?? ''].some((n) => n.toLowerCase() === wanted)) ?? null;
+}
+
+export async function handleMediatorModal(ctx: AppContext, interaction: ModalSubmitInteraction<'cached'>): Promise<void> {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const raro = interaction.fields.getTextInputValue('raro').trim();
+  const outra = interaction.fields.getTextInputValue('outra').trim();
+  const valor = interaction.fields.getTextInputValue('valor').trim();
+  const other = await findMember(interaction, outra);
+  const partner = other && other.id !== interaction.user.id && !other.user.bot ? other : null;
+  await openTicket(ctx, interaction, MEDIATOR_CATEGORY, {
+    partner,
+    fields: [
+      ['Raro(s)', raro],
+      ['Outra parte', partner ? `${partner} (${partner.user.tag})` : `${outra} — o mediador adiciona ao ticket`],
+      ['Valor combinado', valor || 'A combinar'],
+    ],
+  });
+}
+
+interface TicketExtras {
+  /** Outra pessoa que entra no ticket (a outra parte da negociação). */
+  partner?: GuildMember | null;
+  fields?: [string, string][];
+}
+
+async function openTicket(
+  ctx: AppContext,
+  interaction: StringSelectMenuInteraction<'cached'> | ModalSubmitInteraction<'cached'>,
+  category: string,
+  extras: TicketExtras = {},
+): Promise<void> {
   const userId = interaction.user.id;
 
   const open = ctx.db.prepare(`SELECT * FROM tickets WHERE user_id = ? AND status IN ('open', 'closing')`).get(userId) as TicketRow | undefined;
@@ -99,34 +170,43 @@ export async function handleTicketCategorySelect(ctx: AppContext, interaction: S
     return;
   }
 
-  const staffRoles = ticketStaff(ctx);
+  const mediation = category === MEDIATOR_CATEGORY;
+  const staffRoles = mediation ? mediatorStaff(ctx) : ticketStaff(ctx);
+  const partner = extras.partner ?? null;
   try {
     const parentId = ctx.settings.get('tickets_category_id');
+    const overwrites = ticketOverwrites(interaction.guildId, ctx.client.user!.id, userId, staffRoles);
+    if (partner) overwrites.push({ id: partner.id, type: OverwriteType.Member, allow: MEMBER_ALLOW });
     const channel = await interaction.guild.channels.create({
-      name: ticketChannelName(id, interaction.user.username),
+      name: ticketChannelName(id, interaction.user.username, mediation ? 'mediacao' : 'ticket'),
       type: ChannelType.GuildText,
       parent: parentId || undefined,
       topic: `Ticket #${ticketNumber(id)} · ${categoryLabel(category)}`,
-      permissionOverwrites: ticketOverwrites(interaction.guildId, ctx.client.user!.id, userId, staffRoles),
+      permissionOverwrites: overwrites,
       reason: `Ticket aberto por ${interaction.user.tag}`,
     });
     ctx.db.prepare('UPDATE tickets SET channel_id = ? WHERE id = ?').run(channel.id, id);
 
-    const message = renderTemplate(ctx.settings.get('ticket_opening_message'), { user: interaction.user.toString(), category: categoryLabel(category) });
+    const template = ctx.settings.get(mediation ? 'ticket_mediator_message' : 'ticket_opening_message');
+    const message = renderTemplate(template, { user: interaction.user.toString(), category: categoryLabel(category) });
+    const embed = baseEmbed(ctx).setTitle(`Ticket #${ticketNumber(id)} · ${categoryLabel(category)}`).setDescription(clip(message, 4096));
+    for (const [name, value] of extras.fields ?? []) embed.addFields({ name, value: clip(value, 1024), inline: true });
+    const mentions = [interaction.user.id, ...(partner ? [partner.id] : [])];
     await channel.send({
-      content: [interaction.user.toString(), ...staffRoles.map((r) => `<@&${r}>`)].join(' '),
-      embeds: [baseEmbed(ctx).setTitle(`Ticket #${ticketNumber(id)} · ${categoryLabel(category)}`).setDescription(clip(message, 4096))],
+      content: [...mentions.map((u) => `<@${u}>`), ...staffRoles.map((r) => `<@&${r}>`)].join(' '),
+      embeds: [embed],
       components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(`ticket:close:${id}`).setLabel('Fechar ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger),
       )],
-      allowedMentions: { users: [userId], roles: staffRoles },
+      allowedMentions: { users: mentions, roles: staffRoles },
     });
     await ctx.audit.log('Ticket criado', 'info', [
       ['Ticket', `#${ticketNumber(id)} (${channel})`],
       ['Categoria', categoryLabel(category)],
       ['Aberto por', `${interaction.user} (${interaction.user.tag})`],
+      ...(extras.fields ?? []),
     ]);
-    await interaction.editReply({ content: `O teu ticket foi criado: ${channel}` });
+    await interaction.editReply({ content: `O teu ticket foi criado: ${channel}${mediation && !partner ? '\nNão encontrei a outra pessoa no servidor; o mediador vai adicioná-la ao ticket.' : ''}` });
   } catch (err) {
     ctx.db.prepare('DELETE FROM tickets WHERE id = ?').run(id);
     await ctx.audit.error('ticket-create', 'Falha ao criar um ticket', err);
