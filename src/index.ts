@@ -26,7 +26,7 @@ import { iniciarReconhecedor } from './features/inventoryWorker.js';
 import { HttpSiteApi, RareCatalog } from './integrations/site.js';
 import { LocalRareSource, readCatalogFile } from './integrations/localRares.js';
 import { sincronizarCatalogo } from './features/prices.js';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Settings } from './settings.js';
 
@@ -212,6 +212,13 @@ async function main(): Promise<void> {
     await client.login(env.DISCORD_TOKEN);
   } catch (err) {
     console.error(descreverToken(env.DISCORD_TOKEN, tokenDoPainel ? 'variáveis do host' : '.env'));
+    for (const f of ['.env', 'bot-imperio-habblet/.env']) {
+      try {
+        const linha = readFileSync(f, 'utf8').split(/\r?\n/).find((l) => l.startsWith('DISCORD_TOKEN='));
+        const v = linha?.slice('DISCORD_TOKEN='.length).trim().replace(/^["']|["']$/g, '') ?? '';
+        console.error(`${f}: ${v ? 'tem DISCORD_TOKEN, marca ' + createHash('sha256').update(v).digest('hex').slice(0, 8) : 'sem DISCORD_TOKEN'}`);
+      } catch { console.error(`${f}: não existe`); }
+    }
     throw err;
   }
 }
