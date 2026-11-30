@@ -1,4 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AuditLog } from '../audit.js';
@@ -6,6 +8,7 @@ import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
 import { SETTINGS, type Settings } from '../settings.js';
+import { PANEL_SCRIPT, THEME_SCRIPT } from './panelScript.js';
 import { renderLogin, renderSettings, type DirectoryData } from './views.js';
 
 export interface GuildDirectory {
@@ -32,6 +35,30 @@ export interface ServerOptions {
   onSiteEvent: (event: SiteEvent) => Promise<void>;
   onSettingsChanged: () => Promise<void>;
   isDiscordReady: () => boolean;
+  /** Pasta onde ficam as imagens enviadas pelo painel (servidas em /media). */
+  uploadsDir?: string;
+}
+
+const LOGO = (() => {
+  try {
+    return readFileSync(new URL('../../assets/avatar-coroa-512.jpg', import.meta.url));
+  } catch {
+    return null;
+  }
+})();
+
+const UPLOAD_MAX = 8 * 1024 * 1024;
+const MEDIA_NAME = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/;
+const MEDIA_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+/** Reconhece a imagem pelos primeiros bytes (não confia no tipo enviado pelo navegador). */
+export function imageExtension(data: Buffer): 'png' | 'jpg' | 'gif' | 'webp' | null {
+  if (data.length < 12) return null;
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'jpg';
+  if (data.toString('ascii', 0, 4) === 'GIF8') return 'gif';
+  if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return null;
 }
 
 const COOKIE = 'imperio_admin';
@@ -116,6 +143,10 @@ export function validateSettings(form: URLSearchParams, directory: DirectoryData
         values[def.key] = list.join(',');
         break;
       }
+      case 'image':
+        if (raw && !safeUrl(raw)) errors[def.key] = 'Imagem inválida. Envie o arquivo de novo.';
+        values[def.key] = raw;
+        break;
       case 'url':
         if (raw && !safeUrl(raw)) errors[def.key] = 'Indica um link http(s) válido.';
         values[def.key] = raw;
@@ -153,17 +184,43 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   const loginFails = new Map<string, { count: number; first: number }>();
 
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+  app.addContentTypeParser(/^image\//, { parseAs: 'buffer', bodyLimit: UPLOAD_MAX }, (_req, body, done) => done(null, body));
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, new URLSearchParams(body as string)));
 
   app.addHook('onSend', async (request, reply) => {
     if (!request.url.startsWith('/admin')) return;
-    void reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    void reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' https: data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     void reply.header('X-Content-Type-Options', 'nosniff');
     void reply.header('Referrer-Policy', 'no-referrer');
     void reply.header('Cache-Control', 'no-store');
   });
 
   app.get('/health', async () => ({ status: 'ok', discord: options.isDiscordReady() }));
+
+  // Imagens enviadas pelo painel: públicas, porque o Discord precisa de as abrir para mostrar nos embeds.
+  const uploadsDir = options.uploadsDir ?? join('data', 'uploads');
+  app.get('/media/:file', async (request, reply) => {
+    const { file } = request.params as { file: string };
+    if (!MEDIA_NAME.test(file)) return reply.code(404).send({ error: 'not_found' });
+    try {
+      const data = readFileSync(join(uploadsDir, file));
+      return reply
+        .type(MEDIA_TYPES[file.split('.')[1]!]!)
+        .header('Cache-Control', 'public, max-age=31536000, immutable')
+        .header('X-Content-Type-Options', 'nosniff')
+        .send(data);
+    } catch {
+      return reply.code(404).send({ error: 'not_found' });
+    }
+  });
+
+  // Logótipo e script do painel, servidos do próprio bot (nada vem de links externos).
+  app.get('/admin/logo.jpg', async (_request, reply) => {
+    if (!LOGO) return reply.code(404).send();
+    return reply.type('image/jpeg').header('Cache-Control', 'public, max-age=86400').send(LOGO);
+  });
+  app.get('/admin/painel.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(PANEL_SCRIPT));
+  app.get('/admin/tema.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(THEME_SCRIPT));
 
   // --- Site → Discord ---
   app.post('/webhooks/site', async (request, reply) => {
@@ -210,9 +267,9 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       data = await directory.load();
     } catch (err) {
       await audit.error('admin-directory', 'O painel não conseguiu ler os canais e cargos do servidor', err);
-      return html(reply, renderSettings({ settings, directory: { channels: [], roles: [] }, csrf: csrfFor(request), loadError: true }), 503);
+      return html(reply, renderSettings({ settings, directory: { channels: [], roles: [] }, csrf: csrfFor(request), loadError: true, botOnline: options.isDiscordReady() }), 503);
     }
-    return html(reply, renderSettings({ settings, directory: data, csrf: csrfFor(request), ...state }), code);
+    return html(reply, renderSettings({ settings, directory: data, csrf: csrfFor(request), botOnline: options.isDiscordReady(), ...state }), code);
   };
 
   app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin())));
@@ -280,6 +337,23 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       void options.onSettingsChanged().catch((err: unknown) => audit.error('panel-sync', 'Falha ao atualizar os painéis', err));
     }
     return reply.redirect('/admin?saved=1', 303);
+  });
+
+  // Envio de imagem pelo painel: o arquivo vai para a pasta de uploads e o painel recebe o endereço público.
+  app.post('/admin/upload', { bodyLimit: UPLOAD_MAX }, async (request, reply) => {
+    if (!authed(request)) return reply.code(401).send({ error: 'Sessão expirada. Entre novamente.' });
+    const csrf = request.headers['x-csrf'];
+    if (typeof csrf !== 'string' || !safeEqual(csrf, csrfFor(request))) return reply.code(403).send({ error: 'Sessão expirada. Recarregue a página.' });
+    const data = request.body;
+    if (!Buffer.isBuffer(data) || data.length === 0) return reply.code(415).send({ error: 'Envie uma imagem PNG, JPG, GIF ou WEBP.' });
+    const ext = imageExtension(data);
+    if (!ext) return reply.code(415).send({ error: 'Formato não suportado. Use PNG, JPG, GIF ou WEBP.' });
+    const name = `${createHash('sha256').update(data).digest('hex').slice(0, 16)}.${ext}`;
+    mkdirSync(uploadsDir, { recursive: true });
+    writeFileSync(join(uploadsDir, name), data);
+    const url = `${request.protocol}://${request.host}/media/${name}`;
+    await audit.log('Imagem enviada pelo painel', 'info', [['Arquivo', name], ['Tamanho', `${Math.round(data.length / 1024)} KB`]]);
+    return reply.send({ url });
   });
 
   app.post('/admin/panels/sync', async (request, reply) => {
