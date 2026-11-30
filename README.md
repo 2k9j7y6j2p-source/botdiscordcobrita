@@ -49,3 +49,7 @@ src/settings.ts     Tudo o que é configurável no painel
 
 O site é a única fonte de dados dos raros. O bot guarda apenas o que precisa para funcionar: configuração, verificações, tickets e a ligação entre cada raro e a sua mensagem no Discord.
 # BOTDISCRODE
+
+## Deploy
+
+Cada push na `main` é publicado automaticamente na ShardCloud (build no arranque, definido em `.shardcloud`). Os segredos ficam nas Variáveis de Ambiente da ShardCloud, nunca no repositório.
