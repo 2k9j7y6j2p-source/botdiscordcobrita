@@ -31,6 +31,7 @@ import { Settings } from './settings.js';
 
 // Em hosts que arrancam só com `node dist/index.js` (ShardCloud, por exemplo), lê o .env da pasta.
 // O que já estiver definido (por --env-file ou pelo painel do host) não é substituído.
+const tokenDoPainel = process.env.DISCORD_TOKEN !== undefined;
 try {
   process.loadEnvFile('.env');
 } catch {
@@ -206,7 +207,20 @@ async function main(): Promise<void> {
   process.once('SIGINT', () => void shutdown());
   process.on('unhandledRejection', (err) => void ctx.audit.error('unhandled', 'Erro não tratado', err));
 
-  await client.login(env.DISCORD_TOKEN);
+  try {
+    await client.login(env.DISCORD_TOKEN);
+  } catch (err) {
+    console.error(descreverToken(env.DISCORD_TOKEN, tokenDoPainel ? 'variáveis do host' : '.env'));
+    throw err;
+  }
+}
+
+/** Diagnóstico de token recusado sem mostrar o segredo: só o tamanho, o ID do bot (público) e espaços. */
+export function descreverToken(token: string, origem: string): string {
+  const id = Buffer.from(token.trim().split('.')[0] ?? '', 'base64').toString('utf8');
+  const espacos = token !== token.trim() || /\s/.test(token);
+  const prefixo = /^bot\s/i.test(token.trim());
+  return `Token recusado (origem: ${origem}; ${token.length} caracteres; ${token.split('.').length} partes; ID do bot no token: ${/^\d+$/.test(id) ? id : 'ilegível'}${espacos ? '; tem espaços ou quebras de linha' : ''}${prefixo ? '; começa com "Bot "' : ''}).`;
 }
 
 main().catch((err: unknown) => {
