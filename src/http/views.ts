@@ -1,11 +1,19 @@
 import { createHash } from 'node:crypto';
 import { escapeHtml as e } from '../lib/format.js';
 import { PANEL_SCRIPT, THEME_SCRIPT } from './panelScript.js';
+import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
 import { SETTINGS, type SettingDef, type Settings } from '../settings.js';
+
+/** Canais de texto onde o painel pode publicar anúncios (sem os bloqueados nem os das categorias bloqueadas). */
+export function announceableChannels(directory: DirectoryData, settings: Settings): DirectoryData['channels'] {
+  const blocked = new Set(settings.ids('announcement_blocked_channel_ids'));
+  const blockedCats = new Set(settings.ids('announcement_blocked_category_ids'));
+  return directory.channels.filter((c) => c.type === 'text' && !blocked.has(c.id) && !(c.parentId && blockedCats.has(c.parentId)));
+}
 
 export interface DirectoryData {
   guild?: { name: string; memberCount: number };
-  channels: { id: string; name: string; type: 'text' | 'category' }[];
+  channels: { id: string; name: string; type: 'text' | 'category'; parentId?: string | null }[];
   roles: { id: string; name: string }[];
 }
 
@@ -143,6 +151,7 @@ input[type=color]{width:64px;height:42px;padding:3px;background:var(--field);bor
 .tip{margin:0 20px 20px;padding:12px 14px;border-radius:12px;background:var(--card2);color:var(--muted);font-size:13px;display:flex;gap:10px}
 .tip b{color:var(--text)}
 /* Barra de guardar */
+.bar[hidden]{display:none}
 .bar{position:fixed;left:250px;right:0;bottom:0;padding:14px 28px;background:linear-gradient(180deg,transparent,var(--bg) 30%);z-index:5}
 .bar>div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px 12px 20px;display:flex;align-items:center;gap:14px;box-shadow:var(--shadow)}
 .bar .info{display:flex;align-items:center;gap:12px;font-weight:600;color:var(--muted)}
@@ -155,6 +164,11 @@ input[type=color]{width:64px;height:42px;padding:3px;background:var(--field);bor
 .banner.bad{color:var(--err);border-color:currentColor;background:transparent}
 .banner a{color:inherit}
 .fixas{padding:18px 22px}
+.chgroup{border:0;margin:0 0 8px;padding:0;grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 14px}
+.chgroup legend{font-size:12px;font-weight:700;letter-spacing:.4px;color:var(--muted);text-transform:uppercase;padding:6px 0 4px}
+.chlist{max-height:340px;display:block}
+.chactions{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.embed .afield{margin-top:10px}.embed .afield b{display:block;font-size:13px}.embed .afield span{font-size:14px;white-space:pre-wrap}
 .fixas p{margin:0 0 14px;color:var(--muted)}
 [id^=f-]{scroll-margin-top:120px}
 /* Abas: com JavaScript, só a aba escolhida aparece */
@@ -188,6 +202,7 @@ const ICON = {
   discord: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.6 5.3A17 17 0 0 0 15.4 4l-.5 1.1a15.7 15.7 0 0 0-5.8 0L8.6 4a17 17 0 0 0-4.2 1.3C1.7 9.3 1 13.2 1.3 17a17 17 0 0 0 5.2 2.6l1.1-1.8c-.6-.2-1.2-.5-1.8-.9l.4-.3a12.2 12.2 0 0 0 11.6 0l.4.3c-.6.4-1.2.7-1.8.9l1.1 1.8a17 17 0 0 0 5.2-2.6c.4-4.4-.7-8.3-3.1-11.7ZM8.5 14.7c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Zm7 0c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Z"/></svg>',
   save: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 2v4h8V5Zm5 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg>',
   undo: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.7 10h2.1A6 6 0 1 0 12 6c-1.7 0-3.2.7-4.3 1.8L10 10H4V4l2.3 2.3A8 8 0 0 1 12 4Z"/></svg>',
+  megaphone: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 4 9 8H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1l1.5 5h2.6L8.6 15H9l10 4ZM21 9.5v4a2 2 0 0 0 0-4Z"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m16 3 5 5-2 1-3.5 3.5L16 17l-1.5 1.5-4-4L5 20l-1-1 5.5-5.5-4-4L7 8l4.5.5L15 5Z"/></svg>',
   upload: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 16V7.8L8.4 10.4 7 9l5-5 5 5-1.4 1.4L13 7.8V16Zm-6 4v-5h2v3h10v-3h2v5Z"/></svg>',
 } as const;
@@ -211,6 +226,7 @@ const TABS: Tab[] = [
   { id: 'tickets', label: 'Tickets', icon: ICON.ticket, groups: ['Tickets'] },
   { id: 'rankings', label: 'Rankings', icon: ICON.chart, groups: ['Rankings'] },
   { id: 'aparencia', label: 'Aparência', icon: ICON.palette, groups: ['Aparência'], preview: true },
+  { id: 'anuncio', label: 'Anúncio geral', icon: ICON.megaphone, groups: [] },
   { id: 'fixas', label: 'Mensagens Fixas', icon: ICON.pin, groups: [] },
 ];
 const GROUP_INFO: Record<string, { icon: string; sub: string }> = {
@@ -349,6 +365,8 @@ export interface SettingsView {
   loadError?: boolean;
   errors?: Record<string, string>;
   draft?: Record<string, string>;
+  /** Estado do formulário de anúncio geral (erros, rascunho ou resultado da publicação). */
+  announce?: { errors?: Record<string, string>; draft?: PanelAnnouncement; results?: PanelAnnouncementResult[] };
 }
 
 export function renderSettings(view: SettingsView): string {
@@ -399,6 +417,8 @@ ${logout}
     return `<section class="card" id="${e(group.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase())}" data-tabs="${tabsOf(group)}"><div class="card-head"><span class="big" aria-hidden="true">${info.icon}</span><div><h2>${e(group)}</h2><p>${e(info.sub)}</p></div></div>${fields}</section>`;
   }).join('');
 
+  const announce = renderAnnouncement(view, csrf);
+
   const fixas = `<section class="card" data-tabs="fixas"><div class="card-head"><span class="big" aria-hidden="true">📌</span><div><h2>Mensagens fixas</h2><p>As mensagens de Verificação e da Central de Atendimento.</p></div></div>
 <div class="fixas"><p>Volta a publicar essas mensagens, caso tenham sido apagadas. Guarde primeiro as alterações, porque as que estiverem por guardar perdem-se.</p>
 <form method="post" action="/admin/panels/sync"><input type="hidden" name="csrf" value="${e(csrf)}"><button class="btn primary" type="submit">${ICON.pin} Republicar mensagens fixas</button></form></div></section>`;
@@ -424,11 +444,13 @@ ${logout}
 <div class="tip"><span aria-hidden="true">💡</span><span><b>Dica:</b> veja como ficará a mensagem no seu servidor antes de guardar as alterações.</span></div>
 </aside>`;
 
-  return page('Painel do bot · Império Habblet', `<div class="app">${side}
+  const startTab = view.announce ? ' data-start-tab="anuncio"' : '';
+  return page('Painel do bot · Império Habblet', `<div class="app"${startTab}>${side}
 <main class="main">${top}${banners}${stats}
 <div class="content with-preview" data-content>
 <div>
 <form id="settings" method="post" action="/admin/settings" data-csrf="${e(csrf)}"><input type="hidden" name="csrf" value="${e(csrf)}">${sections}</form>
+${announce}
 ${fixas}
 </div>
 ${preview}
@@ -442,4 +464,67 @@ ${preview}
 
 function renderVars(text: string, vars: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (m, name: string) => vars[name] ?? m);
+}
+
+/** Aba "Anúncio geral": um anúncio publicado de uma vez em vários canais. */
+function renderAnnouncement(view: SettingsView, csrf: string): string {
+  const { directory, settings } = view;
+  const state = view.announce ?? {};
+  const errors = state.errors ?? {};
+  const d = state.draft;
+  const err = (key: string) => (errors[key] ? `<p class="err" role="alert">${e(errors[key]!)}</p>` : '');
+  const chosen = new Set(d?.channelIds ?? []);
+  const channels = announceableChannels(directory, settings);
+  const categories = new Map(directory.channels.filter((c) => c.type === 'category').map((c) => [c.id, c.name]));
+  // Canais agrupados pela categoria, como no Discord.
+  const groups = new Map<string, typeof channels>();
+  for (const c of channels) {
+    const cat = (c.parentId && categories.get(c.parentId)) || 'Sem categoria';
+    groups.set(cat, [...(groups.get(cat) ?? []), c]);
+  }
+  const boxes = [...groups].map(([cat, list]) => `<fieldset class="chgroup"><legend>${e(cat)}</legend>${list.map((c) =>
+    `<label><input type="checkbox" name="a_channels" value="${e(c.id)}"${chosen.has(c.id) ? ' checked' : ''}> # ${e(c.name)}</label>`).join('')}</fieldset>`).join('');
+  const mention = d?.mention ?? '';
+  const roleOptions = directory.roles.map((r) => `<option value="${e(r.id)}"${mention === r.id ? ' selected' : ''}>@${e(r.name)}</option>`).join('');
+  const image = d?.imageUrl ?? '';
+  const results = state.results ?? [];
+  const okCount = results.filter((r) => r.ok).length;
+  const name = (id: string) => directory.channels.find((c) => c.id === id)?.name ?? id;
+  const banner = results.length
+    ? `<div class="banner ${okCount === results.length ? 'ok' : 'bad'}" role="status">${okCount === results.length
+      ? `✓ Anúncio publicado em ${okCount} ${okCount === 1 ? 'canal' : 'canais'}.`
+      : `Publicado em ${okCount} de ${results.length} canais. Falhou: ${results.filter((r) => !r.ok).map((r) => `#${e(name(r.channelId))} (${e(r.error ?? 'erro')})`).join(', ')}.`}</div>`
+    : Object.keys(errors).length ? '<div class="banner bad" role="alert">Nada foi publicado. Corrija os campos marcados.</div>' : '';
+  const blockedNote = settings.ids('announcement_blocked_channel_ids').length || settings.ids('announcement_blocked_category_ids').length
+    ? '<p class="help">Os canais e categorias bloqueados em Canais (por exemplo 📋┇regras) não aparecem aqui.</p>' : '';
+
+  return `<section class="card" data-tabs="anuncio" id="anuncio-geral"><div class="card-head"><span class="big" aria-hidden="true">📣</span><div><h2>Anúncio geral</h2><p>Escreva uma vez e publique em todos os canais selecionados.</p></div></div>
+${banner ? `<div style="padding:16px 22px 0">${banner}</div>` : ''}
+<form method="post" action="/admin/announce" data-announce data-csrf="${e(csrf)}"><input type="hidden" name="csrf" value="${e(csrf)}">
+<div class="row wide" data-field><div class="txt"><label for="a_title">Título</label><div class="below"><input id="a_title" type="text" name="a_title" maxlength="256" required value="${e(d?.title ?? '')}"></div>${err('a_title')}</div></div>
+<div class="row wide" data-field><div class="txt"><label for="a_body">Mensagem</label><p class="help">Aceita a formatação do Discord: **negrito**, *itálico*, listas e links.</p><div class="below"><textarea id="a_body" name="a_body" maxlength="4000" required>${e(d?.body ?? '')}</textarea></div>${err('a_body')}</div></div>
+<div class="row wide" data-field><div class="txt"><label for="a_quantity">Quantidade</label><p class="help">Opcional, quando aplicável (por exemplo, num sorteio).</p><div class="below"><input id="a_quantity" type="text" name="a_quantity" maxlength="100" value="${e(d?.quantity ?? '')}"></div>${err('a_quantity')}</div></div>
+<div class="row wide" data-field><div class="txt"><label for="a_extra">Outras informações</label><p class="help">Opcional. Aparece num campo à parte, por baixo da mensagem.</p><div class="below"><textarea id="a_extra" name="a_extra" maxlength="1024" style="min-height:80px">${e(d?.extra ?? '')}</textarea></div>${err('a_extra')}</div></div>
+<div class="row wide" data-field><div class="txt"><b>Imagem</b><p class="help">Opcional. Aparece grande no anúncio.</p><div class="below"><div class="img-field" data-image="a_image">
+<div class="img-box" data-image-box>${image ? `<img src="${e(image)}" alt="">` : 'Sem imagem'}</div>
+<div class="img-actions">
+<input type="hidden" name="a_image" value="${e(image)}" data-original="">
+<span class="btn small file-btn">${ICON.upload} ${image ? 'Trocar imagem' : 'Enviar imagem'}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Imagem do anúncio: escolher arquivo"></span>
+<button type="button" class="btn small" data-image-remove${image ? '' : ' hidden'}>Remover</button>
+<span class="msg" data-image-msg>PNG, JPG, GIF ou WEBP, até 8 MB.</span>
+</div></div></div>${err('a_image')}</div></div>
+<div class="row noicon" data-field><div class="txt"><label for="a_mention">Mencionar</label><p class="help">Quem recebe a notificação do anúncio.</p></div><div class="ctl"><select id="a_mention" name="a_mention"${mention ? '' : ' class="empty"'}><option value="">— Ninguém —</option><option value="everyone"${mention === 'everyone' ? ' selected' : ''}>@everyone (todos)</option><option value="here"${mention === 'here' ? ' selected' : ''}>@here (quem está online)</option>${roleOptions}</select>${err('a_mention')}</div><span></span></div>
+<div class="row wide" data-field><div class="txt"><b id="a_channels">Canais</b>${blockedNote}<div class="below"><div class="chactions"><button type="button" class="btn small" data-check-all>Marcar todos</button><button type="button" class="btn small" data-check-none>Desmarcar</button><span class="help" data-check-count></span></div><div class="checks chlist">${boxes || '<span class="help">Sem canais disponíveis.</span>'}</div></div>${err('a_channels')}</div></div>
+<div class="row wide"><div class="txt"><b>Pré-visualização</b><div class="below"><div class="msg-discord" style="padding:0">
+<img src="${LOGO_URL}" alt="">
+<div style="min-width:0;flex:1"><div class="who">Bot Imperio Habblet <span class="app-tag">APP</span> <span class="when">agora</span></div>
+<div class="desc" data-ap-mention style="margin-top:4px"></div>
+<div class="embed" style="border-left-color:${e(settings.get('embed_color'))}">
+<h3 data-ap-title></h3><div class="desc" data-ap-body></div>
+<div data-ap-fields></div>
+<div class="eimg" data-ap-image hidden></div>
+<div class="foot"><span>${e(settings.get('announcement_footer') || settings.get('embed_footer'))}</span></div>
+</div></div></div></div></div></div>
+<div class="fixas" style="display:flex;justify-content:flex-end;gap:10px"><button class="btn primary" type="submit" data-announce-submit>${ICON.megaphone} Publicar anúncio</button></div>
+</form></section>`;
 }

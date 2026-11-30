@@ -152,3 +152,62 @@ export async function handleAnnouncementModal(ctx: AppContext, interaction: Moda
     await interaction.editReply(`Não foi possível publicar: ${errorMessage(err)}`);
   }
 }
+
+/** Anúncio geral criado no painel web, publicado em vários canais de uma vez. */
+export interface PanelAnnouncement {
+  channelIds: string[];
+  title: string;
+  body: string;
+  quantity: string;
+  extra: string;
+  imageUrl: string;
+  /** '' sem menção, 'everyone', 'here' ou o ID de um cargo. */
+  mention: string;
+}
+
+export interface PanelAnnouncementResult {
+  channelId: string;
+  ok: boolean;
+  url?: string;
+  error?: string;
+}
+
+function panelMention(mention: string): Pick<MessageCreateOptions, 'content' | 'allowedMentions'> {
+  if (mention === 'everyone') return { content: '@everyone', allowedMentions: { parse: ['everyone'] } };
+  if (mention === 'here') return { content: '@here', allowedMentions: { parse: ['everyone'] } };
+  if (/^\d+$/.test(mention)) return { content: `<@&${mention}>`, allowedMentions: { roles: [mention] } };
+  return { allowedMentions: { parse: [] } };
+}
+
+export async function publishPanelAnnouncement(ctx: AppContext, input: PanelAnnouncement): Promise<PanelAnnouncementResult[]> {
+  const embed = baseEmbed(ctx).setTitle(clip(input.title, 256)).setDescription(clip(input.body, 4096));
+  const footer = ctx.settings.get('announcement_footer');
+  if (footer) embed.setFooter({ text: clip(footer, 2048) });
+  if (input.quantity) embed.addFields({ name: 'Quantidade', value: clip(input.quantity, 1024), inline: true });
+  if (input.extra) embed.addFields({ name: 'Informações', value: clip(input.extra, 1024) });
+  if (input.imageUrl) embed.setImage(input.imageUrl);
+  const results: PanelAnnouncementResult[] = [];
+  for (const channelId of input.channelIds) {
+    try {
+      const channel = await ctx.client.channels.fetch(channelId);
+      if (!channel || !channel.isTextBased() || channel.isDMBased() || !('send' in channel)) throw new Error('canal inválido');
+      const me = channel.guild.members.me;
+      if (me && !channel.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+        throw new Error('o bot não tem permissão para publicar aqui');
+      }
+      const message = await channel.send({ ...panelMention(input.mention), embeds: [embed] });
+      results.push({ channelId, ok: true, url: message.url });
+    } catch (err) {
+      results.push({ channelId, ok: false, error: errorMessage(err) });
+    }
+  }
+  const ok = results.filter((r) => r.ok);
+  await ctx.audit.log('Anúncio geral publicado pelo painel', ok.length === results.length ? 'info' : 'warning', [
+    ['Título', clip(input.title, 1024)],
+    ['Publicado em', clip(ok.map((r) => `<#${r.channelId}>`).join(' ') || '—', 1024)],
+    ...(ok.length < results.length ? [['Falhou em', clip(results.filter((r) => !r.ok).map((r) => `<#${r.channelId}> (${r.error})`).join('\n'), 1024)] as [string, string]] : []),
+    ['Menção', input.mention ? (/^\d+$/.test(input.mention) ? `<@&${input.mention}>` : `@${input.mention}`) : 'nenhuma'],
+    ['Feito por', 'Painel de administração'],
+  ]);
+  return results;
+}

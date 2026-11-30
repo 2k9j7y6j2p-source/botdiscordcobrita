@@ -47,6 +47,9 @@ export const PANEL_SCRIPT = String.raw`(function () {
       if (on && p.classList.contains('preview')) preview = true;
     });
     if (content) content.classList.toggle('with-preview', preview);
+    // A barra de guardar só faz sentido nas abas com configurações.
+    var saveBar = document.querySelector('[data-bar]');
+    if (saveBar) saveBar.hidden = tab === 'anuncio' || tab === 'fixas';
     if (scrollTo) { scrollTo.scrollIntoView({ block: 'center' }); if (scrollTo.focus) scrollTo.focus({ preventScroll: true }); }
     else window.scrollTo(0, 0);
   }
@@ -57,7 +60,8 @@ export const PANEL_SCRIPT = String.raw`(function () {
     var el = h && document.getElementById(h);
     var pane = el && el.closest('[data-tabs]');
     if (pane) return show(pane.dataset.tabs.split(' ')[0], el);
-    show(ids[0]);
+    var start = document.querySelector('[data-start-tab]');
+    show(start ? start.dataset.startTab : ids[0]);
   }
   window.addEventListener('hashchange', fromHash);
   fromHash();
@@ -117,13 +121,18 @@ export const PANEL_SCRIPT = String.raw`(function () {
         .then(function (res) {
           if (!res.ok || !res.j.url) return say(res.j.error || 'Não foi possível enviar.', true);
           setImage(field, res.j.url);
-          say('Imagem enviada. Clique em Guardar alterações.');
-          setDirty(true); preview();
+          var inSettings = form.contains(field);
+          say(inSettings ? 'Imagem enviada. Clique em Guardar alterações.' : 'Imagem enviada.');
+          if (inSettings) setDirty(true);
+          preview(); announcePreview();
         })
         .catch(function () { say('Não foi possível enviar. Tente de novo.', true); });
     });
     field.querySelector('[data-image-remove]').addEventListener('click', function () {
-      setImage(field, ''); say('Imagem removida. Clique em Guardar alterações.'); setDirty(true); preview();
+      var inSettings = form.contains(field);
+      setImage(field, ''); say(inSettings ? 'Imagem removida. Clique em Guardar alterações.' : 'Imagem removida.');
+      if (inSettings) setDirty(true);
+      preview(); announcePreview();
     });
   });
 
@@ -138,6 +147,39 @@ export const PANEL_SCRIPT = String.raw`(function () {
     form.querySelectorAll('select').forEach(updatePill);
     setDirty(false); preview();
   });
+
+  // --- Anúncio geral ---
+  var aform = document.querySelector('[data-announce]');
+  function announcePreview() {
+    if (!aform) return;
+    var get = function (n) { var el = aform.elements[n]; return el ? el.value : ''; };
+    aform.querySelector('[data-ap-title]').textContent = get('a_title') || 'Título do anúncio';
+    aform.querySelector('[data-ap-body]').innerHTML = rich(get('a_body') || 'A mensagem aparece aqui.');
+    var fields = '';
+    if (get('a_quantity').trim()) fields += '<div class="afield"><b>Quantidade</b><span>' + esc(get('a_quantity')) + '</span></div>';
+    if (get('a_extra').trim()) fields += '<div class="afield"><b>Informações</b><span>' + esc(get('a_extra')) + '</span></div>';
+    aform.querySelector('[data-ap-fields]').innerHTML = fields;
+    var m = aform.elements.a_mention; var label = m && m.value ? m.options[m.selectedIndex].text.replace(/ \(.*\)$/, '') : '';
+    aform.querySelector('[data-ap-mention]').innerHTML = label ? '<span class="mention">' + esc(label) + '</span>' : '';
+    var img = get('a_image'); var box = aform.querySelector('[data-ap-image]');
+    box.hidden = !img; box.textContent = '';
+    if (img) { var i = new Image(); i.alt = ''; i.src = img; box.appendChild(i); }
+    var n = aform.querySelectorAll('input[name=a_channels]:checked').length;
+    aform.querySelector('[data-check-count]').textContent = n ? n + (n === 1 ? ' canal selecionado' : ' canais selecionados') : 'Nenhum canal selecionado';
+  }
+  if (aform) {
+    aform.addEventListener('input', announcePreview);
+    aform.addEventListener('change', function (ev) { if (ev.target.tagName === 'SELECT') ev.target.classList.toggle('empty', !ev.target.value); announcePreview(); });
+    var boxesOf = function () { return aform.querySelectorAll('input[name=a_channels]'); };
+    aform.querySelector('[data-check-all]').addEventListener('click', function () { boxesOf().forEach(function (b) { b.checked = true; }); announcePreview(); });
+    aform.querySelector('[data-check-none]').addEventListener('click', function () { boxesOf().forEach(function (b) { b.checked = false; }); announcePreview(); });
+    aform.addEventListener('submit', function (ev) {
+      var n = aform.querySelectorAll('input[name=a_channels]:checked').length;
+      if (!n) { ev.preventDefault(); alert('Escolha pelo menos um canal.'); return; }
+      if (!confirm('Publicar este anúncio em ' + n + (n === 1 ? ' canal' : ' canais') + '?')) { ev.preventDefault(); return; }
+      var btn = aform.querySelector('[data-announce-submit]'); btn.disabled = true; btn.lastChild.nodeValue = ' A publicar…';
+    });
+  }
 
   // --- Pré-visualização das boas-vindas ---
   var box = document.querySelector('[data-preview]');
@@ -174,5 +216,6 @@ export const PANEL_SCRIPT = String.raw`(function () {
     var icon = val('embed_footer_icon_url');
     foot.innerHTML = (icon ? '<img src="' + esc(icon) + '" alt="">' : '') + '<span>' + esc(val('embed_footer')) + '</span>';
   }
+  announcePreview();
 })();
 `;

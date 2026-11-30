@@ -8,6 +8,7 @@ import { syncNews } from './features/news.js';
 import { syncXNews } from './features/xNews.js';
 import { XClient } from './integrations/x.js';
 import { syncPanels } from './features/panels.js';
+import { publishPanelAnnouncement } from './features/announcements.js';
 import { syncPossibleRares } from './features/possibleRares.js';
 import { handleSiteEvent } from './features/siteEvents.js';
 import { handleChannelDeleted } from './features/tickets.js';
@@ -102,6 +103,7 @@ async function main(): Promise<void> {
     cookieSecure: env.COOKIE_SECURE,
     isDiscordReady: () => client.isReady(),
     uploadsDir: join(dirname(env.DATABASE_PATH), 'uploads'),
+    announce: (input) => publishPanelAnnouncement(ctx, input),
     onSiteEvent: (event) => handleSiteEvent(ctx, event),
     onSettingsChanged: async () => {
       await syncPanels(ctx);
@@ -116,7 +118,7 @@ async function main(): Promise<void> {
         const list: DirectoryData['channels'] = [];
         for (const c of channels.values()) {
           if (c?.type === ChannelType.GuildCategory) list.push({ id: c.id, name: c.name, type: 'category' });
-          else if (c?.type === ChannelType.GuildText || c?.type === ChannelType.GuildAnnouncement) list.push({ id: c.id, name: c.name, type: 'text' });
+          else if (c?.type === ChannelType.GuildText || c?.type === ChannelType.GuildAnnouncement) list.push({ id: c.id, name: c.name, type: 'text', parentId: c.parentId });
         }
         list.sort((a, b) => a.name.localeCompare(b.name, 'pt'));
         return {

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../src/db.js';
-import { buildServer, createSession, imageExtension, isValidSession, validateSettings } from '../src/http/server.js';
+import { announceableChannels, buildServer, createSession, imageExtension, isValidSession, validateAnnouncement, validateSettings } from '../src/http/server.js';
 import { signPayload } from '../src/lib/signature.js';
 import { Settings } from '../src/settings.js';
 
@@ -21,6 +21,7 @@ function setup() {
   const audit = { log: vi.fn(async () => undefined), error: vi.fn(async () => undefined) };
   const onSiteEvent = vi.fn(async () => undefined);
   const onSettingsChanged = vi.fn(async () => undefined);
+  const announce = vi.fn(async (input: { channelIds: string[] }) => input.channelIds.map((channelId) => ({ channelId, ok: true, url: `https://discord.com/channels/g/${channelId}/1` })));
   const app = buildServer({
     db, settings, audit,
     adminPassword: PASSWORD, sessionSecret: SECRET, webhookSecret: WEBHOOK,
@@ -28,8 +29,9 @@ function setup() {
     isDiscordReady: () => true, onSiteEvent, onSettingsChanged,
     directory: { load: async () => directoryData },
     uploadsDir: mkdtempSync(join(tmpdir(), 'painel-uploads-')),
+    announce,
   });
-  return { app, db, settings, audit, onSiteEvent, onSettingsChanged };
+  return { app, db, settings, audit, onSiteEvent, onSettingsChanged, announce };
 }
 
 let t: ReturnType<typeof setup>;
@@ -217,5 +219,51 @@ describe('imagens do painel', () => {
     expect(page.body).not.toMatch(/src="https?:/);
     expect(page.headers['content-security-policy']).toContain("script-src 'self'");
     expect((await t.app.inject({ url: '/admin/painel.js' })).statusCode).toBe(200);
+  });
+});
+
+describe('anúncio geral pelo painel', () => {
+  const dir = {
+    channels: [
+      { id: 'geral', name: 'chat-geral', type: 'text' as const, parentId: 'com' },
+      { id: 'regras', name: 'regras', type: 'text' as const, parentId: 'portaria' },
+      { id: 'eq', name: 'equipe', type: 'text' as const, parentId: 'equipe' },
+      { id: 'com', name: 'COMUNIDADE', type: 'category' as const },
+    ],
+    roles: [{ id: '30', name: 'Staff' }],
+  };
+
+  it('esconde os canais bloqueados e os das categorias bloqueadas', () => {
+    t.settings.setMany({ announcement_blocked_channel_ids: 'regras', announcement_blocked_category_ids: 'equipe' });
+    expect(announceableChannels(dir, t.settings).map((c) => c.id)).toEqual(['geral']);
+  });
+
+  it('valida canais, textos e menção', () => {
+    t.settings.setMany({ announcement_blocked_channel_ids: 'regras' });
+    const ok = validateAnnouncement(new URLSearchParams([['a_channels', 'geral'], ['a_channels', 'eq'], ['a_title', 'Evento'], ['a_body', 'Hoje às 20h'], ['a_mention', 'everyone']]), dir, t.settings);
+    expect(ok.errors).toEqual({});
+    expect(ok.input.channelIds).toEqual(['geral', 'eq']);
+    const bad = validateAnnouncement(new URLSearchParams([['a_channels', 'regras'], ['a_mention', '999']]), dir, t.settings);
+    expect(Object.keys(bad.errors).sort()).toEqual(['a_body', 'a_channels', 'a_mention', 'a_title']);
+  });
+
+  it('publica nos canais escolhidos e mostra o resultado', async () => {
+    const { cookie, csrf, page } = await login();
+    expect(page.body).toContain('action="/admin/announce"');
+    const res = await post('/admin/announce', form({ csrf, a_channels: ['10'], a_title: 'Sorteio', a_body: 'Participe!', a_mention: '' }), cookie);
+    expect(res.statusCode).toBe(200);
+    expect(t.announce).toHaveBeenCalledWith(expect.objectContaining({ channelIds: ['10'], title: 'Sorteio', body: 'Participe!' }));
+    expect(res.body).toContain('Anúncio publicado em 1 canal');
+    expect(res.body).toContain('data-start-tab="anuncio"');
+  });
+
+  it('não publica sem sessão, sem CSRF ou com erros', async () => {
+    expect((await post('/admin/announce', form({ a_channels: ['10'], a_title: 'x', a_body: 'y' }))).statusCode).toBe(303);
+    const { cookie, csrf } = await login();
+    expect((await post('/admin/announce', form({ csrf: 'errado', a_channels: ['10'], a_title: 'x', a_body: 'y' }), cookie)).statusCode).toBe(403);
+    const res = await post('/admin/announce', form({ csrf, a_title: 'x', a_body: 'y' }), cookie);
+    expect(res.statusCode).toBe(422);
+    expect(res.body).toContain('Escolha pelo menos um canal');
+    expect(t.announce).not.toHaveBeenCalled();
   });
 });

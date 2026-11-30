@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AuditLog } from '../audit.js';
+import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
 import { SETTINGS, type Settings } from '../settings.js';
 import { PANEL_SCRIPT, THEME_SCRIPT } from './panelScript.js';
-import { renderLogin, renderSettings, type DirectoryData } from './views.js';
+import { announceableChannels, renderLogin, renderSettings, type DirectoryData, type SettingsView } from './views.js';
+
+export { announceableChannels };
 
 export interface GuildDirectory {
   load(): Promise<DirectoryData>;
@@ -37,6 +40,40 @@ export interface ServerOptions {
   isDiscordReady: () => boolean;
   /** Pasta onde ficam as imagens enviadas pelo painel (servidas em /media). */
   uploadsDir?: string;
+  /** Publica um anúncio geral nos canais escolhidos no painel. */
+  announce?: (input: PanelAnnouncement) => Promise<PanelAnnouncementResult[]>;
+}
+
+export interface AnnouncementValidation {
+  input: PanelAnnouncement;
+  errors: Record<string, string>;
+}
+
+export function validateAnnouncement(form: URLSearchParams, directory: DirectoryData, settings: Settings): AnnouncementValidation {
+  const allowed = new Set(announceableChannels(directory, settings).map((c) => c.id));
+  const roles = new Set(directory.roles.map((r) => r.id));
+  const text = (key: string) => (form.get(key) ?? '').replace(/\r\n/g, '\n').trim();
+  const input: PanelAnnouncement = {
+    channelIds: [...new Set(form.getAll('a_channels'))],
+    title: text('a_title'),
+    body: text('a_body'),
+    quantity: text('a_quantity'),
+    extra: text('a_extra'),
+    imageUrl: text('a_image'),
+    mention: text('a_mention'),
+  };
+  const errors: Record<string, string> = {};
+  if (input.channelIds.length === 0) errors.a_channels = 'Escolha pelo menos um canal.';
+  else if (input.channelIds.some((id) => !allowed.has(id))) errors.a_channels = 'Há um canal que não pode receber anúncios.';
+  if (!input.title) errors.a_title = 'Escreva o título.';
+  else if (input.title.length > 256) errors.a_title = 'Máximo de 256 caracteres.';
+  if (!input.body) errors.a_body = 'Escreva a mensagem.';
+  else if (input.body.length > 4000) errors.a_body = 'Máximo de 4000 caracteres.';
+  if (input.quantity.length > 100) errors.a_quantity = 'Máximo de 100 caracteres.';
+  if (input.extra.length > 1024) errors.a_extra = 'Máximo de 1024 caracteres.';
+  if (input.imageUrl && !safeUrl(input.imageUrl)) errors.a_image = 'Imagem inválida. Envie o arquivo de novo.';
+  if (input.mention && !['everyone', 'here'].includes(input.mention) && !roles.has(input.mention)) errors.a_mention = 'Menção inválida.';
+  return { input, errors };
 }
 
 const LOGO = (() => {
@@ -261,7 +298,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   const html = (reply: FastifyReply, body: string, code = 200) => reply.code(code).type('text/html; charset=utf-8').send(body);
   const cookieAttrs = `Path=/admin; HttpOnly; SameSite=Strict${options.cookieSecure ? '; Secure' : ''}`;
 
-  const showPanel = async (request: FastifyRequest, reply: FastifyReply, state: { saved?: boolean; panelsSynced?: boolean; errors?: Record<string, string>; draft?: Record<string, string> } = {}, code = 200) => {
+  const showPanel = async (request: FastifyRequest, reply: FastifyReply, state: Omit<SettingsView, 'settings' | 'directory' | 'csrf'> = {}, code = 200) => {
     let data: DirectoryData;
     try {
       data = await directory.load();
@@ -354,6 +391,24 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     const url = `${request.protocol}://${request.host}/media/${name}`;
     await audit.log('Imagem enviada pelo painel', 'info', [['Arquivo', name], ['Tamanho', `${Math.round(data.length / 1024)} KB`]]);
     return reply.send({ url });
+  });
+
+  app.post('/admin/announce', async (request, reply) => {
+    const form = await guard(request, reply);
+    if (!form) return reply;
+    if (!options.announce) return showPanel(request, reply, { announce: { errors: { a_channels: 'Os anúncios não estão disponíveis.' } } }, 503);
+    let data: DirectoryData;
+    try {
+      data = await directory.load();
+    } catch {
+      return showPanel(request, reply);
+    }
+    const { input, errors } = validateAnnouncement(form, data, settings);
+    if (Object.keys(errors).length > 0) return showPanel(request, reply, { announce: { errors, draft: input } }, 422);
+    const results = await options.announce(input);
+    // Se algum canal falhar, o rascunho fica só com esses canais marcados (para tentar de novo sem repetir os outros).
+    const failed = results.filter((r) => !r.ok).map((r) => r.channelId);
+    return showPanel(request, reply, { announce: { results, draft: failed.length ? { ...input, channelIds: failed } : undefined } });
   });
 
   app.post('/admin/panels/sync', async (request, reply) => {
