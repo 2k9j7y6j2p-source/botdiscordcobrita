@@ -169,7 +169,7 @@ export async function handleVerificationStartModal(ctx: AppContext, interaction:
   try {
     const parent = ctx.settings.get('verification_category_id') || ctx.settings.get('tickets_category_id');
     const channel = await interaction.guild.channels.create({
-      name: ticketChannelName(id, interaction.user.username, 'verificacao'),
+      name: ticketChannelName(id, nick, 'verificacao'),
       type: ChannelType.GuildText,
       parent: parent || undefined,
       topic: `Verificação #${ticketNumber(id)} · nick indicado: ${nick}`,

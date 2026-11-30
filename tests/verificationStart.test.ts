@@ -68,7 +68,7 @@ describe('verificação só por print, num ticket privado', () => {
     const i = h.modal(member('u1'), 'Rei');
     await handleVerificationStartModal(h.ctx, i);
     const { opts, ch } = h.created[0];
-    expect(opts.name).toBe('verificacao-0001-u1');
+    expect(opts.name).toBe('verificacao-0001-rei');
     expect(opts.parent).toBe('cat');
     const ow = (id: string) => opts.permissionOverwrites.find((o: any) => o.id === id);
     expect(ow('g').deny).toContain(PermissionFlagsBits.ViewChannel);

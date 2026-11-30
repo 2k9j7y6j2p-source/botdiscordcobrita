@@ -4,7 +4,7 @@ import { handleAnnouncementModal } from '../src/features/announcements.js';
 import { syncNews } from '../src/features/news.js';
 import { publishPossibleRare, renderPossibleRare, syncPossibleRares, handleVoteButton, voteSummary } from '../src/features/possibleRares.js';
 import { renderRare } from '../src/features/rareSearch.js';
-import { handleChannelDeleted, handleMediatorModal, handleTicketButton, handleTicketCategorySelect, ticketOverwrites } from '../src/features/tickets.js';
+import { gameName, ticketChannelName, handleChannelDeleted, handleMediatorModal, handleTicketButton, handleTicketCategorySelect, ticketOverwrites } from '../src/features/tickets.js';
 import { renderTranscriptHtml } from '../src/features/transcript.js';
 import { handleVerificationButton, handleVerificationMessage } from '../src/features/verification.js';
 import { handleMemberJoin } from '../src/features/welcome.js';
@@ -238,6 +238,15 @@ describe('tickets', () => {
     reply: vi.fn(async () => undefined), update: vi.fn(async () => undefined), editReply: vi.fn(async () => undefined),
   }) as any;
 
+  it('o nome do canal usa o nick do jogo, não o usuário do Discord', () => {
+    const h = setup();
+    const user = { id: 'u9', username: 'discord_user' };
+    expect(gameName(h.ctx, user, null)).toBe('discord_user');
+    expect(gameName(h.ctx, user, { nickname: 'ApelidoServidor' })).toBe('ApelidoServidor');
+    h.db.prepare(`INSERT INTO habblet_links (discord_id, habblet_name, habblet_name_key, method, linked_at) VALUES ('u9', 'Rei.Cobrita', 'rei.cobrita', 'print', 1)`).run();
+    expect(gameName(h.ctx, user, { nickname: 'ApelidoServidor' })).toBe('Rei.Cobrita');
+    expect(ticketChannelName(7, 'Rei.Cobrita')).toBe('ticket-0007-rei-cobrita');
+  });
   it('Mediador: pede os dados, abre com os mediadores e junta a outra parte', async () => {
     const h = setup();
     h.db.prepare(`UPDATE tickets SET status = 'closed'`).run();
