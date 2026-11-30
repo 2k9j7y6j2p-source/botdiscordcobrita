@@ -163,12 +163,13 @@ export const PANEL_SCRIPT = String.raw`(function () {
     desc.innerHTML = rich(val('welcome_message'));
     var color = val('embed_color'); if (/^#[0-9a-fA-F]{6}$/.test(color)) embed.style.borderLeftColor = color;
     var url = val('welcome_image_url');
-    var hasImg = image.querySelector('img:not([src="/admin/logo.jpg"])');
+    var logo = (document.querySelector('.brand img') || {}).getAttribute ? document.querySelector('.brand img').getAttribute('src') : '';
+    var hasImg = image.classList.contains('ph') ? null : image.querySelector('img');
     if (url && (!hasImg || hasImg.getAttribute('src') !== url)) {
       image.className = 'eimg'; image.textContent = ''; var img = new Image(); img.alt = ''; img.src = url; image.appendChild(img);
     } else if (!url && !image.classList.contains('ph')) {
       image.className = 'eimg ph';
-      image.innerHTML = '<div><img src="/admin/logo.jpg" alt=""><b>Império</b><span>HABBLET</span></div>';
+      image.innerHTML = '<div><img src="' + esc(logo) + '" alt=""><b>Império</b><span>HABBLET</span></div>';
     }
     var icon = val('embed_footer_icon_url');
     foot.innerHTML = (icon ? '<img src="' + esc(icon) + '" alt="">' : '') + '<span>' + esc(val('embed_footer')) + '</span>';

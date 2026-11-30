@@ -213,7 +213,7 @@ describe('imagens do painel', () => {
 
   it('o painel e o script carregam do próprio bot', async () => {
     const { page } = await login();
-    expect(page.body).toContain('src="/admin/painel.js"');
+    expect(page.body).toMatch(/src="\/admin\/painel\.js\?v=[a-f0-9]{10}"/);
     expect(page.body).not.toMatch(/src="https?:/);
     expect(page.headers['content-security-policy']).toContain("script-src 'self'");
     expect((await t.app.inject({ url: '/admin/painel.js' })).statusCode).toBe(200);

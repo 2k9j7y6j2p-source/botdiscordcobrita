@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { escapeHtml as e } from '../lib/format.js';
+import { PANEL_SCRIPT, THEME_SCRIPT } from './panelScript.js';
 import { SETTINGS, type SettingDef, type Settings } from '../settings.js';
 
 export interface DirectoryData {
@@ -221,16 +223,22 @@ const GROUP_INFO: Record<string, { icon: string; sub: string }> = {
   Aparência: { icon: '🎨', sub: 'Cor e rodapé de todas as mensagens do bot.' },
 };
 
-const SCRIPT = '<script src="/admin/painel.js" defer></script>';
+/*
+ * Versão nos endereços do script e do logótipo: o Cloudflare da ShardCloud guarda arquivos .js/.jpg em cache
+ * durante horas, até páginas de erro de quando o bot está a reiniciar. Um endereço novo a cada versão evita isso.
+ */
+const V = createHash('sha256').update(PANEL_SCRIPT + THEME_SCRIPT + CSS).digest('hex').slice(0, 10);
+const LOGO_URL = `/admin/logo.jpg?v=${V}`;
+const SCRIPT = `<script src="/admin/painel.js?v=${V}" defer></script>`;
 // Aplica o tema guardado antes de desenhar a página (evita o "piscar" claro/escuro).
-const THEME_BOOT = '<script src="/admin/tema.js"></script>';
+const THEME_BOOT = `<script src="/admin/tema.js?v=${V}"></script>`;
 
 function page(title: string, body: string): string {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><link rel="icon" href="/admin/logo.jpg">${THEME_BOOT}<style>${CSS}</style></head><body>${body}${SCRIPT}</body></html>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><link rel="icon" href="${LOGO_URL}">${THEME_BOOT}<style>${CSS}</style></head><body>${body}${SCRIPT}</body></html>`;
 }
 
 function brand(): string {
-  return '<div class="brand"><img src="/admin/logo.jpg" alt=""><b>Império</b><span>HABBLET</span></div>';
+  return `<div class="brand"><img src="${LOGO_URL}" alt=""><b>Império</b><span>HABBLET</span></div>`;
 }
 
 export function renderLogin(error?: string): string {
@@ -351,11 +359,11 @@ export function renderSettings(view: SettingsView): string {
 
   const logout = `<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${e(csrf)}"><button class="ghost" type="submit">Sair</button></form>`;
   const top = `<header class="top">
-<img class="logo" src="/admin/logo.jpg" alt="">
+<img class="logo" src="${LOGO_URL}" alt="">
 <div class="title"><h1>${e(guildName)} ${ICON.check}</h1><p>Gerencie as funcionalidades do seu servidor Discord.</p></div>
 <div class="right">
 <div class="theme" role="group" aria-label="Tema"><button type="button" data-theme-set="light" aria-pressed="false" title="Tema claro">${ICON.sun}</button><button type="button" data-theme-set="dark" aria-pressed="false" title="Tema escuro">${ICON.moon}</button></div>
-<div class="guild">${ICON.discord}<span>${e(guildName)}</span><img src="/admin/logo.jpg" alt=""></div>
+<div class="guild">${ICON.discord}<span>${e(guildName)}</span><img src="${LOGO_URL}" alt=""></div>
 ${logout}
 </div></header>`;
 
@@ -374,7 +382,7 @@ ${logout}
 <div class="stat"><span class="ico">${ICON.users}</span><div><b>${e(members)}</b><span>Membros no servidor</span></div></div>
 <div class="stat"><span class="ico">${ICON.gear}</span><div><b>${active}</b><span>Funcionalidades ativas (de ${channelKeys.length})</span></div></div>
 <div class="stat ${online ? 'ok' : 'off'}"><span class="pulse"><i></i></span><div><b>${online ? 'Bot Online' : 'Bot offline'}</b><span>${online ? 'Tudo a funcionar!' : 'Ligue o bot na ShardCloud.'}</span></div></div>
-<div class="stat hero"><img src="/admin/logo.jpg" alt=""><div><b>${e(guildName)}</b><span>Uma comunidade cada vez maior!</span></div></div>
+<div class="stat hero"><img src="${LOGO_URL}" alt=""><div><b>${e(guildName)}</b><span>Uma comunidade cada vez maior!</span></div></div>
 </div>`;
 
   const banners = [
@@ -401,11 +409,11 @@ ${logout}
   const welcomeImage = get('welcome_image_url');
   const footerIcon = get('embed_footer_icon_url');
   const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
-  const placeholder = '<div><img src="/admin/logo.jpg" alt=""><b>Império</b><span>HABBLET</span></div>';
+  const placeholder = `<div><img src="${LOGO_URL}" alt=""><b>Império</b><span>HABBLET</span></div>`;
   const preview = `<aside class="card preview" data-tabs="${TABS.filter((t) => t.preview).map((t) => t.id).join(' ')}" aria-label="Pré-visualização">
 <div class="card-head"><span class="big" aria-hidden="true">${ICON.eye}</span><div><h2>Pré-visualização</h2><p>Boas-vindas no Discord</p></div></div>
 <div class="msg-discord" data-preview data-vars="${e(JSON.stringify(vars))}">
-<img src="/admin/logo.jpg" alt="">
+<img src="${LOGO_URL}" alt="">
 <div style="min-width:0;flex:1"><div class="who">${e(guildName)} <span class="app-tag">APP</span> <span class="when">Hoje às ${e(now)}</span></div>
 <div class="embed" data-p-embed style="border-left-color:${e(get('embed_color'))}">
 <h3 data-p-title>${e(renderVars(get('welcome_title'), vars))}</h3>
