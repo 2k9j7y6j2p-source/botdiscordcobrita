@@ -27,6 +27,7 @@ import { HttpSiteApi, RareCatalog } from './integrations/site.js';
 import { LocalRareSource, readCatalogFile } from './integrations/localRares.js';
 import { sincronizarCatalogo } from './features/prices.js';
 import { statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { Settings } from './settings.js';
 
 // Em hosts que arrancam só com `node dist/index.js` (ShardCloud, por exemplo), lê o .env da pasta.
@@ -220,7 +221,8 @@ export function descreverToken(token: string, origem: string): string {
   const id = Buffer.from(token.trim().split('.')[0] ?? '', 'base64').toString('utf8');
   const espacos = token !== token.trim() || /\s/.test(token);
   const prefixo = /^bot\s/i.test(token.trim());
-  return `Token recusado (origem: ${origem}; ${token.length} caracteres; ${token.split('.').length} partes; ID do bot no token: ${/^\d+$/.test(id) ? id : 'ilegível'}${espacos ? '; tem espaços ou quebras de linha' : ''}${prefixo ? '; começa com "Bot "' : ''}).`;
+  const marca = createHash('sha256').update(token).digest('hex').slice(0, 8);
+  return `Token recusado (origem: ${origem}; marca ${marca}; ${token.length} caracteres; ${token.split('.').length} partes; ID do bot no token: ${/^\d+$/.test(id) ? id : 'ilegível'}${espacos ? '; tem espaços ou quebras de linha' : ''}${prefixo ? '; começa com "Bot "' : ''}).`;
 }
 
 main().catch((err: unknown) => {
