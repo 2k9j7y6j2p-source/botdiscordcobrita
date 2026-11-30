@@ -36,6 +36,7 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'verification_staff_role_ids', group: 'Cargos', label: 'Staff da verificação', help: 'Quem vê os tickets de verificação e aprova ou rejeita: moderador para cima.', kind: 'roles', default: '' },
   { key: 'ticket_staff_role_ids', group: 'Cargos', label: 'Staff dos tickets', kind: 'roles', default: '' },
   { key: 'announcement_blocked_category_ids', group: 'Canais', label: 'Categorias onde o /anuncio não pode publicar', help: 'Por exemplo EQUIPE e PORTARIA.', kind: 'categories', default: '' },
+  { key: 'announcement_blocked_channel_ids', group: 'Canais', label: 'Canais onde o /anuncio não pode publicar', help: 'Por exemplo 📋┇regras. Vale mesmo que a categoria do canal esteja liberada.', kind: 'channels', default: '1514253109466103809' },
   { key: 'announcement_role_ids', group: 'Cargos', label: 'Quem pode usar /anuncio', kind: 'roles', default: '' },
   { key: 'team_role_ids', group: 'Cargos', label: 'Equipe (quem pode receber pontos)', kind: 'roles', default: '' },
   { key: 'team_points_role_ids', group: 'Cargos', label: 'Quem pode dar pontos à equipe', help: 'Vazio usa a Staff (geral). Ninguém pode dar pontos a si próprio.', kind: 'roles', default: '' },

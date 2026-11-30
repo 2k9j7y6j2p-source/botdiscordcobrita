@@ -51,6 +51,11 @@ export async function handleAnnouncementCommand(ctx: AppContext, interaction: Ch
     await reply('Não é possível publicar anúncios nesta categoria. Escolhe outro canal.');
     return;
   }
+  // Canais reservados (por exemplo 📋┇regras) também não recebem anúncios.
+  if (ctx.settings.ids('announcement_blocked_channel_ids').includes(channel.id)) {
+    await reply(`Não é possível publicar anúncios em ${channel}. Escolhe outro canal.`);
+    return;
+  }
   if (!channel.permissionsFor(interaction.member).has(PermissionFlagsBits.ViewChannel)) {
     await reply('Não tens acesso a esse canal.');
     return;
