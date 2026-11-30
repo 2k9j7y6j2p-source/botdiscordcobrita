@@ -62,7 +62,7 @@ body{background:radial-gradient(1200px 600px at 50% -200px,#16264a,var(--bg)) fi
 a{color:var(--accent)}
 .wrap{max-width:760px;margin:0 auto;padding:40px 20px 80px}
 .brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;margin-bottom:10px}
-.brand img{width:92px;height:92px;border-radius:24px;object-fit:cover;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.brand .logo{width:92px;height:92px;border-radius:24px;display:grid;place-items:center;font-size:48px;background:linear-gradient(135deg,var(--card2),var(--card));border:1px solid var(--line2);box-shadow:0 12px 40px rgba(0,0,0,.45)}
 h1{font-size:30px;margin:14px 0 4px;text-align:center}
 .sub{color:var(--muted);text-align:center;margin:0 auto 6px;max-width:48ch}
 .unofficial{display:inline-block;margin:10px auto 0;font-size:12px;color:var(--muted);border:1px solid var(--line2);border-radius:999px;padding:5px 12px}
@@ -98,15 +98,15 @@ export function renderScriptPage(): string {
   const claude = `/assistente-claude.user.js`;
   return `<!doctype html><html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Assistente de Construção — Império Habblet</title>
-<meta name="description" content="Ferramenta não oficial da comunidade Império Habblet para copiar quartos no Habblet.">
+<title>Assistente de Construção — DC Vinipetter</title>
+<meta name="description" content="Assistente de Construção: ferramenta independente para copiar quartos no Habblet. Site DC Vinipetter.">
 <meta name="robots" content="noindex">
-<link rel="icon" href="/admin/logo.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%B1%3C/text%3E%3C/svg%3E">
 <style>${CSS}</style></head><body><main class="wrap">
-<div class="brand"><img src="/admin/logo.jpg" alt="Império Habblet">
+<div class="brand"><div class="logo" aria-hidden="true">🧱</div>
 <h1>Assistente de Construção</h1>
-<p class="sub">Copie quartos, wired e pisos no Habblet. Ferramenta da comunidade <b>Império Habblet</b>.</p>
-<span class="unofficial">Projeto da comunidade — sem ligação com o Habblet oficial</span></div>
+<p class="sub">Copie quartos, wired e pisos no Habblet. Site <b>DC Vinipetter</b>.</p>
+<span class="unofficial">Ferramenta independente — sem ligação com o Habblet oficial</span></div>
 
 <div class="card"><h2>🧱 O que ele faz</h2>
 <ul class="feat">
@@ -142,6 +142,6 @@ export function renderScriptPage(): string {
 <p style="color:var(--muted);margin:0 0 14px">Na aba <b>Wired</b>, dá para pedir sistemas prontos ao Claude. Precisa de uma chave da API da Anthropic (cobrada à parte) e deste segundo script. A chave fica só no seu Tampermonkey — nunca a cole em conversas nem no script.</p>
 <a class="btn ghost" href="${claude}">Instalar o ajudante do Claude</a></div>
 
-<p class="foot">Império Habblet · ferramenta da comunidade, não oficial e sem vínculo com o Habblet.</p>
+<p class="foot">DC Vinipetter · ferramenta independente, não oficial e sem vínculo com o Habblet.</p>
 </main></body></html>`;
 }
