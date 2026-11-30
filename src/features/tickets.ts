@@ -42,6 +42,15 @@ export function ticketChannelName(id: number, username: string, prefix = 'ticket
   return `${prefix}-${ticketNumber(id)}${safe ? `-${safe}` : ''}`;
 }
 
+/**
+ * Nome do jogador para o nome do canal: o nick do Habblet ligado à conta (verificação ou /nick definir);
+ * sem ele, o apelido no servidor (que a verificação acerta para o nick do jogo) e só no fim o usuário do Discord.
+ */
+export function gameName(ctx: Pick<AppContext, 'db'>, user: { id: string; username: string }, member?: { nickname?: string | null } | null): string {
+  const link = ctx.db.prepare('SELECT habblet_name FROM habblet_links WHERE discord_id = ?').get(user.id) as { habblet_name: string } | undefined;
+  return link?.habblet_name || member?.nickname || user.username;
+}
+
 /** Categoria interna dos tickets de verificação (não aparece no menu de tickets normais). */
 export const VERIFY_CATEGORY = 'verify';
 
@@ -178,7 +187,7 @@ async function openTicket(
     const overwrites = ticketOverwrites(interaction.guildId, ctx.client.user!.id, userId, staffRoles);
     if (partner) overwrites.push({ id: partner.id, type: OverwriteType.Member, allow: MEMBER_ALLOW });
     const channel = await interaction.guild.channels.create({
-      name: ticketChannelName(id, interaction.user.username, mediation ? 'mediacao' : 'ticket'),
+      name: ticketChannelName(id, gameName(ctx, interaction.user, interaction.member), mediation ? 'mediacao' : 'ticket'),
       type: ChannelType.GuildText,
       parent: parentId || undefined,
       topic: `Ticket #${ticketNumber(id)} · ${categoryLabel(category)}`,
