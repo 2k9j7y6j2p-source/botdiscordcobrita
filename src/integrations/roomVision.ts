@@ -10,7 +10,8 @@ import { z } from 'zod';
 export const MODELO_VISAO = 'claude-opus-5-5';
 
 export interface ItemCatalogo { codigo: string; nome: string }
-export interface ItemLido { codigo: string; quantidade: number; confianca: 'alta' | 'media' | 'baixa'; onde: string }
+/** `lote1`: quantos quadrados desse raro LTD têm o lote 1 (no Império, o lote 1 vale o dobro). */
+export interface ItemLido { codigo: string; quantidade: number; confianca: 'alta' | 'media' | 'baixa'; onde: string; lote1?: number }
 export interface LeituraQuarto { itens: ItemLido[]; naoIdentificados: string[]; aviso?: string }
 
 export type ClienteVisao = Pick<Anthropic, 'beta'>;
@@ -20,6 +21,7 @@ const respostaSchema = z.object({
     codigo: z.string(),
     quantidade: z.number().int().min(1).max(9999),
     confianca: z.enum(['alta', 'media', 'baixa']),
+    lotes_1: z.number().int().min(0).max(9999).default(0),
     onde: z.string(),
   })),
   nao_identificados: z.array(z.string()),
@@ -36,12 +38,13 @@ const JSON_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['codigo', 'quantidade', 'confianca', 'onde'],
+        required: ['codigo', 'quantidade', 'confianca', 'onde', 'lotes_1'],
         properties: {
           codigo: { type: 'string', description: 'Código exato da lista do catálogo' },
           quantidade: { type: 'integer', description: 'Unidades: soma dos quadrados desse raro (número pequeno em cima, ou 1; o lote em baixo não conta), ou as unidades visíveis num quarto' },
           confianca: { type: 'string', enum: ['alta', 'media', 'baixa'] },
           onde: { type: 'string', description: 'Onde está no print, em poucas palavras' },
+          lotes_1: { type: 'integer', description: 'Quantos quadrados desse raro mostram o lote exatamente 1 (0 se nenhum)' },
         },
       },
     },
@@ -61,6 +64,7 @@ function instrucoes(catalogo: readonly ItemCatalogo[]): string {
     '  • QUANTIDADE: um número pequeno no canto de CIMA do quadrado. Sem esse número, o quadrado vale 1 unidade.',
     '  • LOTE: o número na barra cinzenta em BAIXO do quadrado é o número de série de um raro LTD (por exemplo "53" ou "400"). NÃO é quantidade: um quadrado com lote vale sempre 1 unidade.',
     '  • O mesmo raro LTD pode ocupar vários quadrados (lotes diferentes): some 1 por quadrado.',
+    '  • LOTE 1: o lote número 1 de um LTD vale o dobro. Em "lotes_1", diga quantos quadrados desse raro têm o lote exatamente 1 (não 10, 100 nem 21).',
     '  • Quadrados com um ícone cinzento genérico (o móvel ainda não carregou) não podem ser identificados: conte-os em "nao_identificados" como "N ícones por carregar" e avise em "aviso".',
     '  • Se aparecer o nome do móvel selecionado, use-o.',
     '- Quarto: conte cada móvel visível uma vez; ignore paredes, pisos, avatares e balões de chat.',
@@ -109,8 +113,8 @@ export async function lerQuarto(
   for (const item of parsed.itens) {
     if (!validos.has(item.codigo)) { naoIdentificados.push(item.onde || item.codigo); continue; }
     const igual = itens.find((i) => i.codigo === item.codigo);
-    if (igual) igual.quantidade += item.quantidade;
-    else itens.push({ ...item });
+    if (igual) { igual.quantidade += item.quantidade; igual.lote1 = (igual.lote1 ?? 0) + item.lotes_1; }
+    else itens.push({ codigo: item.codigo, quantidade: item.quantidade, confianca: item.confianca, onde: item.onde, lote1: item.lotes_1 });
   }
   return { itens, naoIdentificados, aviso: parsed.aviso || undefined };
 }

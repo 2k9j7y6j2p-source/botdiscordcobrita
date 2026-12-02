@@ -2,6 +2,7 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
   type AutocompleteInteraction, type ButtonInteraction, type ChatInputCommandInteraction,
 } from 'discord.js';
+import { readFileSync } from 'node:fs';
 import { baseEmbed, ehStaff, type AppContext } from '../context.js';
 import type { Db } from '../db.js';
 import type { CatalogRare } from '../integrations/localRares.js';
@@ -61,17 +62,45 @@ export function encontrarPreco(db: Db, texto: string, todos?: readonly Preco[]):
   return undefined;
 }
 
-/** Muda o valor atual e acrescenta uma linha ao histórico, na mesma transação. */
-export function definirPreco(db: Db, item: string, valor: number, por: string, now = Date.now()): { anterior: number | null } {
+/** Raro que o Habblet vende mas que ainda não tem valor no catálogo do Império (catalogo/ltd-sem-valor.json). */
+export interface RaroSemValor { codigo: string; nome: string }
+
+let semValorCache: RaroSemValor[] | undefined;
+
+/** Lê catalogo/ltd-sem-valor.json uma vez; sem o ficheiro, a lista fica vazia. */
+export function rarosSemValor(caminho = 'catalogo/ltd-sem-valor.json'): RaroSemValor[] {
+  if (semValorCache) return semValorCache;
+  try {
+    const raw = JSON.parse(readFileSync(caminho, 'utf8')) as { raros?: unknown };
+    semValorCache = (Array.isArray(raw.raros) ? raw.raros : [])
+      .filter((r): r is RaroSemValor => typeof r?.codigo === 'string' && typeof r?.nome === 'string');
+  } catch {
+    semValorCache = [];
+  }
+  return semValorCache;
+}
+
+/** O nome (ou o código) escrito no /preco definir é um destes raros? Só aceita o nome exato ou o código. */
+export function encontrarSemValor(texto: string, lista: readonly RaroSemValor[] = rarosSemValor()): RaroSemValor | undefined {
+  // O /preco limpa o markdown, por isso "totem_wht" pode chegar como "totemwht".
+  const k = chaveItem(texto), semSimbolos = (s: string) => s.toLowerCase().replace(/[_*\s]/g, '');
+  return lista.find((r) => chaveItem(r.nome) === k || semSimbolos(r.codigo) === semSimbolos(k));
+}
+
+/**
+ * Muda o valor atual e acrescenta uma linha ao histórico, na mesma transação. Com `codigo`, o item
+ * passa a ter o código do jogo (se ainda não tinha) e entra na leitura por print.
+ */
+export function definirPreco(db: Db, item: string, valor: number, por: string, now = Date.now(), codigo: string | null = null): { anterior: number | null } {
   const key = chaveItem(item);
   db.exec('BEGIN IMMEDIATE');
   try {
     const atual = db.prepare('SELECT valor, removido FROM precos WHERE item_key = ?').get(key) as { valor: number; removido: number } | undefined;
     db.prepare(`
-      INSERT INTO precos (item_key, item, valor, atualizado_em, atualizado_por, removido) VALUES (?, ?, ?, ?, ?, 0)
+      INSERT INTO precos (item_key, item, codigo, valor, atualizado_em, atualizado_por, removido) VALUES (?, ?, ?, ?, ?, ?, 0)
       ON CONFLICT(item_key) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em,
-        atualizado_por = excluded.atualizado_por, removido = 0
-    `).run(key, item.replace(/\s+/g, ' ').trim(), valor, now, por);
+        atualizado_por = excluded.atualizado_por, removido = 0, codigo = COALESCE(precos.codigo, excluded.codigo)
+    `).run(key, item.replace(/\s+/g, ' ').trim(), codigo, valor, now, por);
     const nome = (db.prepare('SELECT item FROM precos WHERE item_key = ?').get(key) as { item: string }).item;
     db.prepare('INSERT INTO preco_historico (item_key, item, valor, data) VALUES (?, ?, ?, ?)').run(key, nome, valor, now);
     db.exec('COMMIT');
@@ -205,11 +234,14 @@ export async function handlePriceCommand(ctx: AppContext, interaction: ChatInput
   if (sub === 'definir') {
     const valor = interaction.options.getNumber('valor', true);
     if (!Number.isFinite(valor) || valor <= 0 || valor > 1_000_000_000) return erro(interaction, 'O valor precisa ser um número positivo.');
-    const existente = encontrarPreco(ctx.db, item);
+    // Um raro LTD do Habblet que ainda não tinha valor entra com o nome oficial e o código do jogo
+    // (procurado pelo código, para não cair num raro de nome parecido).
+    const semValor = encontrarSemValor(item);
+    const existente = semValor ? precoPorCodigo(ctx.db, semValor.codigo) ?? getPreco(ctx.db, semValor.nome) : encontrarPreco(ctx.db, item);
     // Um nome parecido com um item que já existe atualiza esse item, em vez de criar um quase duplicado.
-    const nome = existente?.item ?? item;
+    const nome = existente?.item ?? semValor?.nome ?? item;
     const arredondado = Math.round(valor * 100) / 100;
-    const { anterior } = definirPreco(ctx.db, nome, arredondado, interaction.user.id);
+    const { anterior } = definirPreco(ctx.db, nome, arredondado, interaction.user.id, Date.now(), semValor?.codigo ?? null);
     await ctx.audit.log('Preço atualizado', 'info', [
       ['Item', nome],
       ['Valor', `${anterior === null ? 'novo item' : formatReais(anterior)} → ${formatReais(arredondado)}`],
@@ -234,9 +266,15 @@ export async function handlePriceCommand(ctx: AppContext, interaction: ChatInput
 export async function handlePriceAutocomplete(ctx: AppContext, interaction: AutocompleteInteraction<'cached'>): Promise<void> {
   const typed = interaction.options.getFocused();
   const lista = listarPrecos(ctx.db);
+  const opcoes = lista.map((p) => ({ id: p.item_key, name: p.item, aliases: p.codigo ? [p.codigo] : [] }));
+  // No /preco definir aparecem também os raros LTD do Habblet que ainda não têm valor.
+  if (interaction.options.getSubcommand(false) === 'definir') {
+    const codigos = new Set(lista.map((p) => p.codigo));
+    for (const r of rarosSemValor()) if (!codigos.has(r.codigo)) opcoes.unshift({ id: `semvalor:${r.codigo}`, name: r.nome, aliases: [r.codigo] });
+  }
   const itens = typed
-    ? fuzzySearch(typed, lista.map((p) => ({ id: p.item_key, name: p.item, aliases: p.codigo ? [p.codigo] : [] })), 25).map((m) => m.item.name)
-    : lista.slice(0, 25).map((p) => p.item);
+    ? fuzzySearch(typed, opcoes, 25).map((m) => m.item.name)
+    : opcoes.slice(0, 25).map((p) => p.name);
   await interaction.respond(itens.map((name) => ({ name: clip(name, 100), value: clip(name, 100) })));
 }
 

@@ -31,7 +31,7 @@ const ocupados = new Set<string>();
 const ultimo = new Map<string, number>();
 let emCurso = 0;
 
-export interface LinhaQuarto { codigo: string; item: string; item_key: string; quantidade: number; unitario: number; subtotal: number; confianca: string }
+export interface LinhaQuarto { codigo: string; item: string; item_key: string; quantidade: number; lote1: number; unitario: number; subtotal: number; confianca: string }
 export interface ResultadoQuarto { linhas: LinhaQuarto[]; naoIdentificados: string[]; total: number; aviso?: string }
 
 /** Lista enviada à IA: os raros da tabela de preços que têm código do jogo, sempre pela mesma ordem (cache). */
@@ -46,7 +46,9 @@ export function calcularQuarto(db: Db, leitura: LeituraQuarto): ResultadoQuarto 
   for (const i of leitura.itens) {
     const p = precoPorCodigo(db, i.codigo);
     if (!p) { naoIdentificados.push(i.onde || i.codigo); continue; }
-    linhas.push({ codigo: i.codigo, item: p.item, item_key: p.item_key, quantidade: i.quantidade, unitario: p.valor, subtotal: Math.round(p.valor * i.quantidade * 100) / 100, confianca: i.confianca });
+    // Regra do Império: o lote 1 de um LTD vale o dobro.
+    const lote1 = Math.min(i.lote1 ?? 0, i.quantidade);
+    linhas.push({ codigo: i.codigo, item: p.item, item_key: p.item_key, quantidade: i.quantidade, lote1, unitario: p.valor, subtotal: Math.round(p.valor * (i.quantidade + lote1) * 100) / 100, confianca: i.confianca });
   }
   linhas.sort((a, b) => b.subtotal - a.subtotal);
   const total = Math.round(linhas.reduce((s, l) => s + l.subtotal, 0) * 100) / 100;
@@ -56,7 +58,7 @@ export function calcularQuarto(db: Db, leitura: LeituraQuarto): ResultadoQuarto 
 const MARCA = { alta: '', media: ' 🟡', baixa: ' ❓' } as Record<string, string>;
 
 export function cartaoQuarto(ctx: Pick<AppContext, 'settings'>, r: ResultadoQuarto, leituraId: number, autor: string) {
-  const linhas = r.linhas.map((l) => `${l.quantidade}× **${clip(l.item, 45)}** — ${formatReais(l.unitario)}${l.quantidade > 1 ? ` = ${formatReais(l.subtotal)}` : ''}${MARCA[l.confianca] ?? ''}`);
+  const linhas = r.linhas.map((l) => `${l.quantidade}× **${clip(l.item, 45)}** — ${formatReais(l.unitario)}${l.lote1 ? ` · ${l.lote1 === 1 ? 'lote 1' : `${l.lote1}× lote 1`} vale ×2` : ''}${l.quantidade > 1 || l.lote1 ? ` = ${formatReais(l.subtotal)}` : ''}${MARCA[l.confianca] ?? ''}`);
   const embed = baseEmbed(ctx)
     .setTitle(`💰 Valor estimado: ${formatReais(r.total)}`)
     .setDescription(clip([`Inventário de <@${autor}>`, '', ...(linhas.length ? linhas : ['Nenhum raro da tabela foi reconhecido neste print.'])].join('\n'), 4096));
@@ -129,7 +131,7 @@ export async function handleRoomMessage(ctx: AppContext, message: Message<true>,
     const leitura = await lerQuarto(ctx.visao, catalogo, { data, mediaType }, dicas);
     const r = calcularQuarto(ctx.db, leitura);
     const id = Number(ctx.db.prepare('INSERT INTO quarto_leituras (user_id, message_id, itens, total, criado_em) VALUES (?, ?, ?, ?, ?)')
-      .run(alvo.id, message.id, JSON.stringify(r.linhas.map((l) => ({ k: l.item_key, q: l.quantidade }))), r.total, agora).lastInsertRowid);
+      .run(alvo.id, message.id, JSON.stringify(r.linhas.map((l) => ({ k: l.item_key, q: l.quantidade + l.lote1 }))), r.total, agora).lastInsertRowid);
     // A Staff enviou o print: o valor estimado já fica no /patrimonio do membro avaliado.
     if (r.linhas.length) salvarPatrimonio(ctx.db, alvo.id, r.total, 'print', staff, agora);
     await aviso.edit({ content: '', ...cartaoQuarto(ctx, r, id, alvo.id) });

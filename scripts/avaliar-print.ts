@@ -32,7 +32,7 @@ const t0 = Date.now();
 const leitura = await lerQuarto(new Anthropic(), catalogoParaIa(db), { data, mediaType: tipo as 'image/png' });
 const r = calcularQuarto(db, leitura);
 const id = Number(db.prepare('INSERT INTO quarto_leituras (user_id, message_id, itens, total, criado_em) VALUES (?, ?, ?, ?, ?)')
-  .run(msg.author.id, msg.id, JSON.stringify(r.linhas.map((l) => ({ k: l.item_key, q: l.quantidade }))), r.total, Date.now()).lastInsertRowid);
+  .run(msg.author.id, msg.id, JSON.stringify(r.linhas.map((l) => ({ k: l.item_key, q: l.quantidade + l.lote1 }))), r.total, Date.now()).lastInsertRowid);
 const cartao = cartaoQuarto({ settings: new Settings(db) }, r, id, msg.author.id);
 const corpo = { embeds: cartao.embeds.map((e) => e.toJSON()), components: cartao.components.map((c) => c.toJSON()), allowed_mentions: { parse: [] } };
 if (editar) await rest.patch(Routes.channelMessage(canal, editar), { body: corpo });
