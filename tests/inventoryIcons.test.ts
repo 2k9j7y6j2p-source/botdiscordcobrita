@@ -41,6 +41,12 @@ describe('comparação com os ícones do inventário', () => {
     expect(cel.map((c) => c.candidatos[0]?.codigo)).toEqual(grade.flat());
   });
 
+  it('reconhece os raros LTD novos do catálogo do Habblet', () => {
+    const grade = [['Habblet_boat26', 'moony', 'sleepingbag*10', 'ranch_r26_statue'], ['hween_r26_cursedcauldron', 'sunnow', 'stellar_r23_startree', 'shadow_rare_summermuse2']];
+    const cel = reconhecerInventario(inventario(grade), icones);
+    expect(cel.map((c) => c.candidatos[0]?.codigo)).toEqual(grade.flat());
+  });
+
   it('sem grelha (não é um inventário) não devolve nada', () => {
     const w = 300, h = 200, px = new Uint8Array(w * h * 4).fill(120);
     expect(reconhecerInventario({ w, h, px }, icones)).toEqual([]);

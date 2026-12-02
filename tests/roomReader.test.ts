@@ -69,6 +69,13 @@ describe('leitura do print pela IA', () => {
     expect(leitura).toMatchObject({ itens: [], aviso: expect.stringContaining('não quis') });
   });
 
+  it('o lote 1 de um LTD vale o dobro', () => {
+    const { db } = setup();
+    const r = calcularQuarto(db, { itens: [{ codigo: 'svnr_aus', quantidade: 3, confianca: 'alta', onde: '', lote1: 1 }], naoIdentificados: [] });
+    expect(r.total).toBe(1600);
+    expect(r.linhas[0]).toMatchObject({ quantidade: 3, lote1: 1, subtotal: 1600 });
+  });
+
   it('soma com os preços da tabela', () => {
     const { db } = setup();
     const r = calcularQuarto(db, { itens: [{ codigo: 'svnr_aus', quantidade: 1, confianca: 'alta', onde: '' }, { codigo: 'pillow*7', quantidade: 3, confianca: 'media', onde: '' }], naoIdentificados: [] });

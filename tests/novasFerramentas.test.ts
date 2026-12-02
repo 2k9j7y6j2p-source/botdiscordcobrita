@@ -10,6 +10,7 @@ import {
   contarTrocas, handleComplaintCommand, handleNickCommand, handleTradeCommand, ranking, registrarReclamacao, registrarTroca,
 } from '../src/features/reputation.js';
 import { handleSetupCommand } from '../src/features/setup.js';
+import { catalogoParaIa } from '../src/features/roomReader.js';
 import { getLink } from '../src/features/habbletLinks.js';
 import { handleInteraction } from '../src/interactions.js';
 import { chaveItem, limparTexto, sparkline, variacao } from '../src/lib/text.js';
@@ -144,6 +145,20 @@ describe('tabela de preços', () => {
     await handlePriceCommand(ctx, ver);
     const embed = resposta(ver).embeds[0].toJSON();
     expect(embed.fields.map((f: any) => f.name)).toContain('Valor atual');
+  });
+
+  it('um raro LTD do Habblet ainda sem valor entra com o código e passa a ser lido nos prints', async () => {
+    const { ctx } = fakeContext();
+    ctx.settings.setMany({ staff_role_ids: 'staff' });
+    const staff = membro('u1', { staff: true });
+    await handlePriceCommand(ctx, comando({ item: 'lancha de luxo ltd', valor: 40 }, { sub: 'definir', member: staff }));
+    expect(getPreco(ctx.db, 'Lancha de Luxo LTD')).toMatchObject({ codigo: 'Habblet_boat26', valor: 40 });
+    // Pelo código também; um nome parecido com outro raro não o troca.
+    sincronizarCatalogo(ctx.db, [{ id: 't', codigo: 'totem_whth', nome: 'Totem Lendário Lunático', preco: 9 }] as any);
+    await handlePriceCommand(ctx, comando({ item: 'totem_wht', valor: 12 }, { sub: 'definir', member: staff }));
+    expect(getPreco(ctx.db, 'Totem do Fogo Lunático')).toMatchObject({ codigo: 'totem_wht', valor: 12 });
+    expect(getPreco(ctx.db, 'Totem Lendário Lunático')!.valor).toBe(9);
+    expect(catalogoParaIa(ctx.db).map((c) => c.codigo)).toEqual(expect.arrayContaining(['Habblet_boat26', 'totem_wht']));
   });
 });
 

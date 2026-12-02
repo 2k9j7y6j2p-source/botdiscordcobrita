@@ -42,6 +42,10 @@ const schema = z.object({
   REGISTER_COMMANDS: z.preprocess(empty, z.enum(['true', 'false']).default('true')).transform((v) => v === 'true'),
   DATABASE_PATH: z.preprocess(empty, z.string().default('./data/bot.sqlite')),
   TIMEZONE: z.preprocess(empty, z.string().default('Europe/Lisbon')),
+  // Página do Assistente de Construção (userscript). Senha vazia = página aberta; com senha, pede-a.
+  SCRIPT_PASSWORD: z.preprocess(empty, z.string().default('')),
+  // Token do GitHub (leitura) para buscar o script quando o repositório for privado. Vazio = usa o raw público.
+  SCRIPT_REPO_TOKEN: z.preprocess(empty, z.string().default('')),
 });
 
 export type Env = z.infer<typeof schema>;

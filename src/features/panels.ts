@@ -28,7 +28,7 @@ function verificationPanel(ctx: AppContext): BaseMessageOptions {
   return { embeds: [embed], components, allowedMentions: { parse: [] } };
 }
 
-function ticketPanel(ctx: AppContext): BaseMessageOptions {
+export function ticketPanel(ctx: Pick<AppContext, 'settings'>): BaseMessageOptions {
   const embed = baseEmbed(ctx)
     .setTitle(clip(ctx.settings.get('tickets_title'), 256))
     .setDescription(clip(ctx.settings.get('tickets_description'), 4096));

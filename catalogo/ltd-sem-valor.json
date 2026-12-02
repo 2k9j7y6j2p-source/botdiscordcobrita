@@ -1,0 +1,21 @@
+{
+  "fonte": "Catálogo do Habblet (Loja → Raros → Raros LTD Vendidos) e habblet_furni.json, lidos a 2026-12-01",
+  "nota": "Raros LTD que o Habblet vende e que ainda não têm valor em imperiohabblet.com/valores. Os ícones já estão em catalogo/icones; falta só o valor para entrarem na avaliação.",
+  "raros": [
+    { "codigo": "totem_wht", "nome": "Totem do Fogo Lunático", "imagem": "https://images.habblet.city/library/hof_furni/icons/totem_wht_icon.png" },
+    { "codigo": "sleepingbag*10", "nome": "Saco de Dormir Caqui LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/sleepingbag_10_icon.png" },
+    { "codigo": "moony", "nome": "Ovo Anoitecer LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/moony_icon.png" },
+    { "codigo": "moonow", "nome": "Almofada Anoitecer LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/moonow_icon.png" },
+    { "codigo": "sunnow", "nome": "Almofada Amanhecer LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/sunnow_icon.png" },
+    { "codigo": "sunny", "nome": "Ovo Amanhecer LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/sunny_icon.png" },
+    { "codigo": "arcade_c23_vrmachine", "nome": "Fliperama de Realidade Virtual LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/arcade_c23_vrmachine_icon.png" },
+    { "codigo": "stellar_r23_startree", "nome": "Árvore Estelar LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/stellar_r23_startree_icon.png" },
+    { "codigo": "habblet_totemplanet_neve", "nome": "Planeta Totem Nevado LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/habblet_totemplanet_neve_icon.png" },
+    { "codigo": "suri_totem_leg_neve", "nome": "Totem do Fogo Nevado LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/suri_totem_leg_neve_icon.png" },
+    { "codigo": "hween_r26_cursedcauldron", "nome": "Caldeirão Amaldiçoado LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/hween_r26_cursedcauldron_icon.png" },
+    { "codigo": "shadow_rare_summermuse2", "nome": "Musa do Verão LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/shadow_rare_summermuse2_icon.png" },
+    { "codigo": "Habblet_boat26", "nome": "Lancha de Luxo LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/Habblet_boat26_icon.png" },
+    { "codigo": "ranch_r26_statue", "nome": "Estátua do Fazendeiro LTD", "imagem": "https://images.habblet.city/library/hof_furni/icons/ranch_r26_statue_icon.png" }
+  ],
+  "ignorados": "habblet_points_c, _c2, _c6, _c7, _c8 e Habblet_conquistaprismatica_01..03: frascos de pontos de conquista, não são raros de troca."
+}
