@@ -233,9 +233,16 @@ describe('anúncio geral pelo painel', () => {
     roles: [{ id: '30', name: 'Staff' }],
   };
 
-  it('esconde os canais bloqueados e os das categorias bloqueadas', () => {
+  it('mostra os canais bloqueados do /anuncio (como regras) marcados como reservados', () => {
     t.settings.setMany({ announcement_blocked_channel_ids: 'regras', announcement_blocked_category_ids: 'equipe' });
-    expect(announceableChannels(dir, t.settings).map((c) => c.id)).toEqual(['geral']);
+    expect(announceableChannels(dir, t.settings).map((c) => [c.id, c.reserved])).toEqual([['geral', false], ['regras', true], ['eq', true]]);
+  });
+
+  it('aceita publicar no canal de regras pelo painel', () => {
+    t.settings.setMany({ announcement_blocked_channel_ids: 'regras' });
+    const v = validateAnnouncement(new URLSearchParams([['a_channels', 'regras'], ['a_title', 'Regras'], ['a_body', 'Leia com atenção']]), dir, t.settings);
+    expect(v.errors).toEqual({});
+    expect(v.input.channelIds).toEqual(['regras']);
   });
 
   it('valida canais, textos e menção', () => {
@@ -243,8 +250,15 @@ describe('anúncio geral pelo painel', () => {
     const ok = validateAnnouncement(new URLSearchParams([['a_channels', 'geral'], ['a_channels', 'eq'], ['a_title', 'Evento'], ['a_body', 'Hoje às 20h'], ['a_mention', 'everyone']]), dir, t.settings);
     expect(ok.errors).toEqual({});
     expect(ok.input.channelIds).toEqual(['geral', 'eq']);
-    const bad = validateAnnouncement(new URLSearchParams([['a_channels', 'regras'], ['a_mention', '999']]), dir, t.settings);
+    const bad = validateAnnouncement(new URLSearchParams([['a_channels', 'nao-existe'], ['a_mention', '999']]), dir, t.settings);
     expect(Object.keys(bad.errors).sort()).toEqual(['a_body', 'a_channels', 'a_mention', 'a_title']);
+  });
+
+  it('mostra o canal reservado no painel com 🔒 e fora do Marcar todos', async () => {
+    t.settings.setMany({ announcement_blocked_channel_ids: '10' });
+    const { page } = await login();
+    expect(page.body).toContain('name="a_channels" value="10" data-reserved');
+    expect(page.body).toContain('🔒');
   });
 
   it('publica nos canais escolhidos e mostra o resultado', async () => {

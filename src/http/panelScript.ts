@@ -171,7 +171,7 @@ export const PANEL_SCRIPT = String.raw`(function () {
     aform.addEventListener('input', announcePreview);
     aform.addEventListener('change', function (ev) { if (ev.target.tagName === 'SELECT') ev.target.classList.toggle('empty', !ev.target.value); announcePreview(); });
     var boxesOf = function () { return aform.querySelectorAll('input[name=a_channels]'); };
-    aform.querySelector('[data-check-all]').addEventListener('click', function () { boxesOf().forEach(function (b) { b.checked = true; }); announcePreview(); });
+    aform.querySelector('[data-check-all]').addEventListener('click', function () { boxesOf().forEach(function (b) { if (!b.hasAttribute('data-reserved')) b.checked = true; }); announcePreview(); });
     aform.querySelector('[data-check-none]').addEventListener('click', function () { boxesOf().forEach(function (b) { b.checked = false; }); announcePreview(); });
     aform.addEventListener('submit', function (ev) {
       var n = aform.querySelectorAll('input[name=a_channels]:checked').length;
