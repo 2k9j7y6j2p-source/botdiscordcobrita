@@ -1,9 +1,11 @@
+import { PermissionFlagsBits } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { handleAnnouncementCommand } from '../src/features/announcements.js';
 import { validateSettings } from '../src/http/server.js';
 import { fakeContext } from './helpers.js';
 
-const staff = { id: 's', roles: { cache: new Map([['staff', {}]]) }, permissions: { has: () => true } } as any;
+// Quem pode usar o /anuncio, mas não é administrador nem Staff (geral): fica sujeito aos bloqueios.
+const staff = { id: 's', roles: { cache: new Map([['staff', {}]]) }, permissions: { has: (p: bigint) => p !== PermissionFlagsBits.Administrator } } as any;
 const channel = (parentId: string | null) => ({ id: 'c', parentId, isTextBased: () => true, permissionsFor: () => ({ has: () => true }), toString: () => '<#c>' });
 const command = (ch: any) => ({
   member: staff, user: { id: 's' }, guildId: 'g', guild: { members: { me: {} } },
@@ -14,7 +16,7 @@ const command = (ch: any) => ({
 describe('/anuncio e categorias bloqueadas', () => {
   it('recusa canais da EQUIPE e da PORTARIA e aceita os outros', async () => {
     const { ctx, settings } = fakeContext();
-    settings.setMany({ staff_role_ids: 'staff', announcement_blocked_category_ids: 'equipe,portaria' });
+    settings.setMany({ announcement_role_ids: 'staff', announcement_blocked_category_ids: 'equipe,portaria' });
     for (const cat of ['equipe', 'portaria']) {
       const i = command(channel(cat));
       await handleAnnouncementCommand(ctx, i);
@@ -30,7 +32,7 @@ describe('/anuncio e categorias bloqueadas', () => {
 
   it('recusa o canal 📋┇regras (bloqueado por omissão) e outros canais marcados no painel', async () => {
     const { ctx, settings } = fakeContext();
-    settings.setMany({ staff_role_ids: 'staff' });
+    settings.setMany({ announcement_role_ids: 'staff' });
     const regras = { ...channel('comunidade'), id: '1514253109466103809', toString: () => '<#regras>' };
     const i = command(regras);
     await handleAnnouncementCommand(ctx, i);
@@ -43,6 +45,24 @@ describe('/anuncio e categorias bloqueadas', () => {
     const liberado = command(regras);
     await handleAnnouncementCommand(ctx, liberado);
     expect(liberado.showModal).toHaveBeenCalledOnce();
+  });
+
+  it('a Staff (geral) e os administradores podem publicar nos canais e categorias bloqueados', async () => {
+    const { ctx, settings } = fakeContext();
+    settings.setMany({ staff_role_ids: 'staffgeral', announcement_role_ids: 'anunciante', announcement_blocked_category_ids: 'portaria' });
+    const anunciante = { id: 'a', roles: { cache: new Map([['anunciante', {}]]) }, permissions: { has: () => false } } as any;
+    const staffGeral = { id: 's2', roles: { cache: new Map([['staffgeral', {}], ['anunciante', {}]]) }, permissions: { has: () => false } } as any;
+    const admin = { id: 'ad', roles: { cache: new Map() }, permissions: { has: () => true } } as any;
+    const regras = { ...channel('portaria'), id: '1514253109466103809', toString: () => '<#regras>' };
+    const quem = (m: any) => ({ ...command(regras), member: m, user: { id: m.id } });
+    const bloqueado = quem(anunciante);
+    await handleAnnouncementCommand(ctx, bloqueado);
+    expect(bloqueado.showModal).not.toHaveBeenCalled();
+    for (const m of [staffGeral, admin]) {
+      const i = quem(m);
+      await handleAnnouncementCommand(ctx, i);
+      expect(i.showModal).toHaveBeenCalledOnce();
+    }
   });
 
   it('o painel aceita vários canais de texto para as notícias do X, só se existirem', () => {

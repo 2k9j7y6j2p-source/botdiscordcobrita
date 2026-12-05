@@ -4,7 +4,7 @@ import {
   type Attachment, type ChatInputCommandInteraction, type GuildTextBasedChannel, type MessageCreateOptions,
   type ModalSubmitInteraction,
 } from 'discord.js';
-import { baseEmbed, isStaff, type AppContext } from '../context.js';
+import { baseEmbed, ehStaff, isStaff, type AppContext } from '../context.js';
 import { clip, errorMessage } from '../lib/format.js';
 
 interface PendingAnnouncement {
@@ -45,14 +45,14 @@ export async function handleAnnouncementCommand(ctx: AppContext, interaction: Ch
     await reply('Escolhe um canal de texto.');
     return;
   }
-  // Categorias reservadas (por exemplo EQUIPE e PORTARIA) não recebem anúncios.
+  // Categorias e canais reservados (por exemplo PORTARIA e 📋┇regras) só recebem anúncios da Staff (geral) e de administradores.
+  const liberado = ehStaff(ctx, interaction.member);
   const parentId = 'parentId' in channel ? channel.parentId : null;
-  if (parentId && ctx.settings.ids('announcement_blocked_category_ids').includes(parentId)) {
+  if (!liberado && parentId && ctx.settings.ids('announcement_blocked_category_ids').includes(parentId)) {
     await reply('Não é possível publicar anúncios nesta categoria. Escolhe outro canal.');
     return;
   }
-  // Canais reservados (por exemplo 📋┇regras) também não recebem anúncios.
-  if (ctx.settings.ids('announcement_blocked_channel_ids').includes(channel.id)) {
+  if (!liberado && ctx.settings.ids('announcement_blocked_channel_ids').includes(channel.id)) {
     await reply(`Não é possível publicar anúncios em ${channel}. Escolhe outro canal.`);
     return;
   }
