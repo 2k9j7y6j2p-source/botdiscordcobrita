@@ -106,6 +106,7 @@ async function main(): Promise<void> {
     cookieSecure: env.COOKIE_SECURE,
     isDiscordReady: () => client.isReady(),
     uploadsDir: join(dirname(env.DATABASE_PATH), 'uploads'),
+    transcriptsDir: join(dirname(env.DATABASE_PATH), 'transcripts'),
     announce: (input) => publishPanelAnnouncement(ctx, input),
     onSiteEvent: (event) => handleSiteEvent(ctx, event),
     onSettingsChanged: async () => {
