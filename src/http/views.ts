@@ -5,10 +5,17 @@ import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/ann
 import { SETTINGS, type SettingDef, type Settings } from '../settings.js';
 
 /** Canais de texto onde o painel pode publicar anúncios (sem os bloqueados nem os das categorias bloqueadas). */
-export function announceableChannels(directory: DirectoryData, settings: Settings): DirectoryData['channels'] {
+/**
+ * Canais de texto onde o painel pode publicar. O painel é só de administradores, que podem publicar
+ * também nos canais reservados do /anuncio (por exemplo 📋┇regras); esses vêm marcados como `reserved`
+ * para o "Marcar todos" não os escolher por engano.
+ */
+export function announceableChannels(directory: DirectoryData, settings: Settings): (DirectoryData['channels'][number] & { reserved: boolean })[] {
   const blocked = new Set(settings.ids('announcement_blocked_channel_ids'));
   const blockedCats = new Set(settings.ids('announcement_blocked_category_ids'));
-  return directory.channels.filter((c) => c.type === 'text' && !blocked.has(c.id) && !(c.parentId && blockedCats.has(c.parentId)));
+  return directory.channels
+    .filter((c) => c.type === 'text')
+    .map((c) => ({ ...c, reserved: blocked.has(c.id) || Boolean(c.parentId && blockedCats.has(c.parentId)) }));
 }
 
 export interface DirectoryData {
@@ -483,7 +490,7 @@ function renderAnnouncement(view: SettingsView, csrf: string): string {
     groups.set(cat, [...(groups.get(cat) ?? []), c]);
   }
   const boxes = [...groups].map(([cat, list]) => `<fieldset class="chgroup"><legend>${e(cat)}</legend>${list.map((c) =>
-    `<label><input type="checkbox" name="a_channels" value="${e(c.id)}"${chosen.has(c.id) ? ' checked' : ''}> # ${e(c.name)}</label>`).join('')}</fieldset>`).join('');
+    `<label><input type="checkbox" name="a_channels" value="${e(c.id)}"${c.reserved ? ' data-reserved' : ''}${chosen.has(c.id) ? ' checked' : ''}> # ${e(c.name)}${c.reserved ? ' <span class="help" title="Canal reservado: o Marcar todos não o escolhe">🔒</span>' : ''}</label>`).join('')}</fieldset>`).join('');
   const mention = d?.mention ?? '';
   const roleOptions = directory.roles.map((r) => `<option value="${e(r.id)}"${mention === r.id ? ' selected' : ''}>@${e(r.name)}</option>`).join('');
   const image = d?.imageUrl ?? '';
@@ -496,7 +503,7 @@ function renderAnnouncement(view: SettingsView, csrf: string): string {
       : `Publicado em ${okCount} de ${results.length} canais. Falhou: ${results.filter((r) => !r.ok).map((r) => `#${e(name(r.channelId))} (${e(r.error ?? 'erro')})`).join(', ')}.`}</div>`
     : Object.keys(errors).length ? '<div class="banner bad" role="alert">Nada foi publicado. Corrija os campos marcados.</div>' : '';
   const blockedNote = settings.ids('announcement_blocked_channel_ids').length || settings.ids('announcement_blocked_category_ids').length
-    ? '<p class="help">Os canais e categorias bloqueados em Canais (por exemplo 📋┇regras) não aparecem aqui.</p>' : '';
+    ? '<p class="help">Os canais reservados (por exemplo 📋┇regras) têm 🔒: pode publicar neles, mas o Marcar todos não os escolhe.</p>' : '';
 
   return `<section class="card" data-tabs="anuncio" id="anuncio-geral"><div class="card-head"><span class="big" aria-hidden="true">📣</span><div><h2>Anúncio geral</h2><p>Escreva uma vez e publique em todos os canais selecionados.</p></div></div>
 ${banner ? `<div style="padding:16px 22px 0">${banner}</div>` : ''}
