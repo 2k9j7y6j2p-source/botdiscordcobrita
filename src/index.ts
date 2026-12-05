@@ -31,6 +31,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { Settings } from './settings.js';
+import { aplicarAjustesOficiais } from './features/ajustesOficiais.js';
 
 // Em hosts que arrancam só com `node dist/index.js` (ShardCloud, por exemplo), lê o .env da pasta.
 // O que já estiver definido (por --env-file ou pelo painel do host) não é substituído.
@@ -52,6 +53,8 @@ async function main(): Promise<void> {
   const env = loadEnv();
   const db = openDb(env.DATABASE_PATH);
   const settings = new Settings(db);
+  const ajustes = aplicarAjustesOficiais(db, settings, env.DISCORD_GUILD_ID);
+  if (ajustes.length) console.info(`Ajustes do servidor oficial aplicados: ${ajustes.join(', ')}`);
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   });

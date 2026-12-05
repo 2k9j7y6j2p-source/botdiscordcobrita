@@ -4,7 +4,9 @@ import { handleAnnouncementModal } from '../src/features/announcements.js';
 import { syncNews } from '../src/features/news.js';
 import { publishPossibleRare, renderPossibleRare, syncPossibleRares, handleVoteButton, voteSummary } from '../src/features/possibleRares.js';
 import { renderRare } from '../src/features/rareSearch.js';
-import { gameName, ticketChannelName, handleChannelDeleted, handleMediatorModal, handleTicketButton, handleTicketCategorySelect, ticketOverwrites } from '../src/features/tickets.js';
+import { gameName, ticketChannelName, handleChannelDeleted, handleMediatorModal, handleTicketButton, handleTicketCategorySelect, handleTicketServiceSelect, ticketOverwrites } from '../src/features/tickets.js';
+import { aplicarAjustesOficiais, GUILD_OFICIAL } from '../src/features/ajustesOficiais.js';
+import { getMeta, setMeta } from '../src/db.js';
 import { renderTranscriptHtml } from '../src/features/transcript.js';
 import { handleVerificationButton, handleVerificationMessage } from '../src/features/verification.js';
 import { handleMemberJoin } from '../src/features/welcome.js';
@@ -344,6 +346,40 @@ describe('tickets', () => {
     await handleTicketCategorySelect(h.ctx, ok);
     expect(create).toHaveBeenCalledTimes(1);
     expect(h.db.prepare(`SELECT channel_id FROM tickets WHERE status = 'open'`).get()).toEqual({ channel_id: 'novo' });
+  });
+  it('Serviços: mostra Pedir Construção e Pedir Wired e abre o ticket do serviço escolhido', async () => {
+    const h = setup();
+    h.db.prepare(`UPDATE tickets SET status = 'closed'`).run();
+    const pick = { values: ['services'], update: vi.fn(async () => undefined), editReply: vi.fn(async () => undefined) } as any;
+    await handleTicketCategorySelect(h.ctx, pick);
+    const menu = pick.update.mock.calls[0][0].components[0].toJSON().components[0];
+    expect(menu.custom_id).toBe('ticket:service');
+    expect(menu.options.map((o: any) => o.label)).toEqual(['Pedir Construção', 'Pedir Wired']);
+
+    const novo = fakeChannel('srv1');
+    const create = vi.fn(async () => novo);
+    const escolha = {
+      values: ['wired'], user: { id: 'u1', tag: 'u1#0', username: 'u1', toString: () => '<@u1>' }, guildId: '1',
+      guild: { channels: { create } }, update: vi.fn(async () => undefined), editReply: vi.fn(async () => undefined),
+    } as any;
+    await handleTicketServiceSelect(h.ctx, escolha);
+    expect((create.mock.calls[0] as any[])[0].topic).toContain('Pedir Wired');
+    expect(h.db.prepare(`SELECT category FROM tickets WHERE status = 'open'`).get()).toEqual({ category: 'wired' });
+  });
+  it('ajuste do servidor oficial: Central só no 📮┇tickets e X no chat geral e no Twitter, uma vez', () => {
+    const h = setup();
+    h.settings.setMany({ tickets_panel_channel_id: '1518630381757272195', tickets_description: 'texto antigo' });
+    setMeta(h.db, 'panel:tickets', JSON.stringify({ channelId: '1518630381757272195', messageId: 'm-servicos' }));
+    expect(aplicarAjustesOficiais(h.db, h.settings, 'outro-servidor')).toEqual([]);
+    expect(aplicarAjustesOficiais(h.db, h.settings, GUILD_OFICIAL).sort()).toEqual(['tickets_description', 'tickets_panel_channel_id', 'x_news_channel_ids']);
+    expect(h.settings.get('tickets_panel_channel_id')).toBe('1514338832240218223');
+    expect(h.settings.ids('x_news_channel_ids')).toEqual(['1514298914596196383', '1568011710193864745']);
+    expect(h.settings.get('tickets_description')).toContain('Mediador');
+    expect(h.settings.get('tickets_description')).toContain('**Serviços**');
+    expect(JSON.parse(getMeta(h.db, 'panel:tickets')!)).toEqual({ channelId: '1514338832240218223', messageId: '1577346172228608011' });
+    h.settings.setMany({ x_news_channel_ids: '1514298914596196383' });
+    expect(aplicarAjustesOficiais(h.db, h.settings, GUILD_OFICIAL)).toEqual([]);
+    expect(h.settings.get('x_news_channel_ids')).toBe('1514298914596196383');
   });
   it('canal apagado à mão liberta o utilizador e fica registado', async () => {
     const h = setup();
