@@ -16,7 +16,15 @@ export const TICKET_CATEGORIES = [
   { value: 'help', label: 'Ajuda e Dúvidas', description: 'Suporte geral sobre o servidor', emoji: '❓' },
   { value: 'role', label: 'Solicitação de Cargo', description: 'Vendedor, Colecionador, etc.', emoji: '🏷️' },
   { value: 'mediator', label: 'Mediador de Compra/Venda', description: 'Troca segura de raros com um mediador da staff', emoji: '🤝' },
+  { value: 'services', label: 'Serviços', description: 'Pedir construção ou wired', emoji: '🛠️' },
   { value: 'other', label: 'Outros', description: 'Qualquer outro assunto', emoji: '💬' },
+] as const;
+
+/** "Serviços" no menu abre um segundo menu com o serviço pedido; o ticket fica com o serviço escolhido. */
+export const SERVICES_CATEGORY = 'services';
+export const SERVICE_OPTIONS = [
+  { value: 'build', label: 'Pedir Construção', description: 'Construção de um quarto no Habblet', emoji: '🏗️' },
+  { value: 'wired', label: 'Pedir Wired', description: 'Programação de wired num quarto', emoji: '⚙️' },
 ] as const;
 
 /** Tickets de mediação: compra e venda de raros com um mediador no meio. */
@@ -56,7 +64,7 @@ export const VERIFY_CATEGORY = 'verify';
 
 function categoryLabel(value: string): string {
   if (value === VERIFY_CATEGORY) return 'Verificação';
-  return TICKET_CATEGORIES.find((c) => c.value === value)?.label ?? value;
+  return [...TICKET_CATEGORIES, ...SERVICE_OPTIONS].find((c) => c.value === value)?.label ?? value;
 }
 
 function ticketStaff(ctx: AppContext): string[] {
@@ -107,8 +115,25 @@ export async function handleTicketCategorySelect(ctx: AppContext, interaction: S
     await interaction.showModal(mediatorModal());
     return;
   }
+  if (category === SERVICES_CATEGORY) {
+    await interaction.update({
+      content: 'Que serviço queres pedir?',
+      components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder().setCustomId('ticket:service').setPlaceholder('Escolhe o serviço').addOptions(...SERVICE_OPTIONS),
+      )],
+    });
+    return;
+  }
   await interaction.update({ content: 'A criar o teu ticket…', components: [] });
   await openTicket(ctx, interaction, category);
+}
+
+/** Segundo passo de "Serviços": abre o ticket de Construção ou de Wired. */
+export async function handleTicketServiceSelect(ctx: AppContext, interaction: StringSelectMenuInteraction<'cached'>): Promise<void> {
+  const service = interaction.values[0]!;
+  if (!SERVICE_OPTIONS.some((s) => s.value === service)) return;
+  await interaction.update({ content: 'A criar o teu ticket…', components: [] });
+  await openTicket(ctx, interaction, service);
 }
 
 function mediatorModal(): ModalBuilder {

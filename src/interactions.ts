@@ -5,7 +5,7 @@ import { handleAutoVerificationButton, handleAutoVerificationModal, handleAutoVe
 import { handleVoteButton } from './features/possibleRares.js';
 import { handleProfile } from './features/profile.js';
 import { handleRareAutocomplete, handleRareSearch, handleRareSelect } from './features/rareSearch.js';
-import { handleMediatorModal, handleTicketButton, handleTicketCategorySelect, handleTicketOpenButton } from './features/tickets.js';
+import { handleMediatorModal, handleTicketButton, handleTicketCategorySelect, handleTicketOpenButton, handleTicketServiceSelect } from './features/tickets.js';
 import { handleVerificationButton, handleVerificationModal, handleVerificationStart, handleVerificationStartModal } from './features/verification.js';
 import { handleVerificationCommand } from './features/verificationAdmin.js';
 import { handleKickCommand, handleMuteCommand } from './features/moderation.js';
@@ -98,6 +98,7 @@ async function route(ctx: AppContext, interaction: Interaction<'cached'>): Promi
   }
   if (interaction.isStringSelectMenu()) {
     if (interaction.customId === 'ticket:category') return handleTicketCategorySelect(ctx, interaction);
+    if (interaction.customId === 'ticket:service') return handleTicketServiceSelect(ctx, interaction);
     if (interaction.customId.startsWith('raresearch:')) return handleRareSelect(ctx, interaction);
     return;
   }
