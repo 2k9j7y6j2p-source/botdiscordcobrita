@@ -18,6 +18,7 @@ import { logMemberMovement } from './features/moderation.js';
 import { syncSiteRankings, syncTeamRanking } from './features/rankings.js';
 import { handleMemberJoin } from './features/welcome.js';
 import { buildServer } from './http/server.js';
+import { AppChat, mirrorAppChat, parseBannedNicks } from './features/appChat.js';
 import type { DirectoryData } from './http/views.js';
 import { handleInteraction } from './interactions.js';
 import { HabbletClient } from './integrations/habblet.js';
@@ -96,8 +97,15 @@ async function main(): Promise<void> {
     return tick;
   };
 
+  const appChat = new AppChat(db, {
+    enabled: () => settings.flag('app_chat_enabled'),
+    bannedNicks: () => parseBannedNicks(settings.get('app_chat_banned_nicks')),
+    mirror: (message) => mirrorAppChat(ctx, message),
+    onError: (err) => void ctx.audit.error('app-chat', 'Falha ao copiar uma mensagem do chat do app para o Discord', err),
+  });
+
   const server = buildServer({
-    db, settings,
+    db, settings, appChat,
     audit: ctx.audit,
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,

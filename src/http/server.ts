@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { z } from 'zod';
 import type { AuditLog } from '../audit.js';
 import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
+import type { AppChat } from '../features/appChat.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
@@ -43,6 +44,8 @@ export interface ServerOptions {
   uploadsDir?: string;
   /** Publica um anúncio geral nos canais escolhidos no painel. */
   announce?: (input: PanelAnnouncement) => Promise<PanelAnnouncementResult[]>;
+  /** Chat do app (Script do VINIPETTER). */
+  appChat?: AppChat;
 }
 
 export interface AnnouncementValidation {
@@ -272,6 +275,29 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   });
   app.get('/admin/painel.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(PANEL_SCRIPT));
   app.get('/admin/tema.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(THEME_SCRIPT));
+
+  // --- Chat do app (Script do VINIPETTER) ---
+  // Quem chama é o ajudante do chat no Tampermonkey (GM_xmlhttpRequest), por isso não precisa de CORS.
+  if (options.appChat) {
+    const chat = options.appChat;
+    app.get('/app-chat/mensagens', async (request, reply) => {
+      const desde = Number((request.query as { desde?: string }).desde ?? 0);
+      return reply.header('Cache-Control', 'no-store').send({ mensagens: chat.since(desde) });
+    });
+    app.post('/app-chat/enviar', async (request, reply) => {
+      let body: { nick?: unknown; texto?: unknown } = {};
+      try {
+        const raw = request.body;
+        body = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : '') as typeof body;
+      } catch {
+        return reply.code(400).send({ erro: 'json' });
+      }
+      const result = chat.send({ nick: body?.nick, texto: body?.texto, ip: request.ip });
+      if (result.ok) return reply.send({ mensagem: result.mensagem });
+      const code = { devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[result.erro];
+      return reply.code(code).send({ erro: result.erro });
+    });
+  }
 
   // --- Site → Discord ---
   app.post('/webhooks/site', async (request, reply) => {

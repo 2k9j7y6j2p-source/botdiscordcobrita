@@ -80,6 +80,10 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'ticket_mediator_message', group: 'Tickets', label: 'Mensagem ao abrir um ticket de Mediador', help: 'Variáveis: {user}, {category}.', kind: 'textarea', max: 2000,
     default: 'Olá {user}! Um **mediador** da staff vai acompanhar esta negociação.\n\n**Como funciona:**\n**1.** As duas partes confirmam aqui o raro e o valor.\n**2.** O mediador recebe primeiro o raro e o pagamento.\n**3.** Com tudo conferido, o mediador entrega cada parte ao seu dono.\n\n⚠️ Não entregue nada fora deste ticket nem antes do mediador pedir.' },
 
+  { key: 'app_chat_enabled', group: 'Chat do app', label: 'Chat do app ligado', help: 'Desligado: ninguém consegue mandar mensagens pelo Script do VINIPETTER.', kind: 'toggle', default: '1' },
+  { key: 'app_chat_channel_id', group: 'Chat do app', label: 'Canal do chat do app', help: 'Cada mensagem do chat do app aparece aqui também. Vazio: só no app.', kind: 'channel', default: '' },
+  { key: 'app_chat_banned_nicks', group: 'Chat do app', label: 'Nicks bloqueados', help: 'Um nick do Habblet por linha. Quem estiver aqui não consegue mandar mensagens no chat do app.', kind: 'textarea', default: '', max: 4000 },
+
   { key: 'embed_color', group: 'Aparência', label: 'Cor dos embeds', kind: 'color', default: '#C9A227' },
   { key: 'embed_footer', group: 'Aparência', label: 'Rodapé dos embeds', kind: 'text', default: 'Império Habblet', max: 200 },
   { key: 'embed_footer_icon_url', group: 'Aparência', label: 'Ícone do rodapé', help: 'Ícone pequeno ao lado do rodapé. De preferência quadrado.', kind: 'image', default: '' },
