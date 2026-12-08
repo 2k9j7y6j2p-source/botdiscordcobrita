@@ -233,11 +233,13 @@ const TABS: Tab[] = [
   { id: 'tickets', label: 'Tickets', icon: ICON.ticket, groups: ['Tickets'] },
   { id: 'rankings', label: 'Rankings', icon: ICON.chart, groups: ['Rankings'] },
   { id: 'aparencia', label: 'Aparência', icon: ICON.palette, groups: ['Aparência'], preview: true },
+  { id: 'chat-app', label: 'Chat do app', icon: ICON.discord, groups: ['Chat do app'] },
   { id: 'anuncio', label: 'Anúncio geral', icon: ICON.megaphone, groups: [] },
   { id: 'fixas', label: 'Mensagens Fixas', icon: ICON.pin, groups: [] },
 ];
 const GROUP_INFO: Record<string, { icon: string; sub: string }> = {
   Canais: { icon: '#', sub: 'Configure os canais onde o bot irá atuar.' },
+  'Chat do app': { icon: '💬', sub: 'O chat de quem usa o Script do VINIPETTER: o canal onde as mensagens aparecem e quem está bloqueado.' },
   Cargos: { icon: '👥', sub: 'Quem é staff, quem recebe cargos e quem pode usar cada comando.' },
   'Boas-vindas': { icon: '👋', sub: 'A mensagem que os novos membros recebem ao entrar.' },
   Verificação: { icon: '🛡️', sub: 'Como os novos membros provam que são donos da conta do Habblet.' },

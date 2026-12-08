@@ -186,6 +186,8 @@ CREATE TABLE IF NOT EXISTS avaliacao_intents (
 
 CREATE TABLE IF NOT EXISTS news_seen (news_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS webhook_events (event_id TEXT PRIMARY KEY, received_at INTEGER NOT NULL);
+-- Chat do app (Script do VINIPETTER): só as últimas mensagens ficam guardadas.
+CREATE TABLE IF NOT EXISTS app_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, nick TEXT NOT NULL, texto TEXT NOT NULL, em INTEGER NOT NULL);
 `;
 
 export function openDb(path: string): Db {
