@@ -5,7 +5,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { z } from 'zod';
 import type { AuditLog } from '../audit.js';
 import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
-import type { AppChat } from '../features/appChat.js';
+import type { AppChat, AppChatVoice } from '../features/appChat.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
@@ -46,6 +46,8 @@ export interface ServerOptions {
   announce?: (input: PanelAnnouncement) => Promise<PanelAnnouncementResult[]>;
   /** Chat do app (Script do VINIPETTER). */
   appChat?: AppChat;
+  /** Chat de voz do app: quem está no canal de voz do Discord e o convite para entrar. */
+  appChatVoice?: () => Promise<AppChatVoice | null>;
 }
 
 export interface AnnouncementValidation {
@@ -149,6 +151,7 @@ export function validateSettings(form: URLSearchParams, directory: DirectoryData
   const errors: Record<string, string> = {};
   const textChannels = new Set(directory.channels.filter((c) => c.type === 'text').map((c) => c.id));
   const categories = new Set(directory.channels.filter((c) => c.type === 'category').map((c) => c.id));
+  const voiceChannels = new Set(directory.channels.filter((c) => c.type === 'voice').map((c) => c.id));
   const roles = new Set(directory.roles.map((r) => r.id));
 
   for (const def of SETTINGS) {
@@ -160,6 +163,10 @@ export function validateSettings(form: URLSearchParams, directory: DirectoryData
         break;
       case 'category':
         if (raw && !categories.has(raw)) errors[def.key] = 'Categoria inválida.';
+        values[def.key] = raw;
+        break;
+      case 'voice':
+        if (raw && !voiceChannels.has(raw)) errors[def.key] = 'Canal de voz inválido.';
         values[def.key] = raw;
         break;
       case 'role':
@@ -283,6 +290,15 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     app.get('/app-chat/mensagens', async (request, reply) => {
       const desde = Number((request.query as { desde?: string }).desde ?? 0);
       return reply.header('Cache-Control', 'no-store').send({ mensagens: chat.since(desde) });
+    });
+    app.get('/app-chat/voz', async (_request, reply) => {
+      let voz: AppChatVoice | null = null;
+      try {
+        voz = options.appChatVoice ? await options.appChatVoice() : null;
+      } catch (err) {
+        await audit.error('app-chat-voz', 'Falha ao ler o canal de voz do chat do app', err);
+      }
+      return reply.header('Cache-Control', 'no-store').send({ voz });
     });
     app.post('/app-chat/enviar', async (request, reply) => {
       let body: { nick?: unknown; texto?: unknown } = {};

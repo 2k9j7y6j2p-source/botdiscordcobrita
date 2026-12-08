@@ -1,6 +1,6 @@
 import type { Db } from './db.js';
 
-export type SettingKind = 'channel' | 'channels' | 'category' | 'categories' | 'role' | 'roles' | 'text' | 'textarea' | 'url' | 'color' | 'toggle' | 'number' | 'image';
+export type SettingKind = 'channel' | 'voice' | 'channels' | 'category' | 'categories' | 'role' | 'roles' | 'text' | 'textarea' | 'url' | 'color' | 'toggle' | 'number' | 'image';
 
 export interface SettingDef {
   key: string;
@@ -82,6 +82,7 @@ export const SETTINGS: readonly SettingDef[] = [
 
   { key: 'app_chat_enabled', group: 'Chat do app', label: 'Chat do app ligado', help: 'Desligado: ninguém consegue mandar mensagens pelo Script do VINIPETTER.', kind: 'toggle', default: '1' },
   { key: 'app_chat_channel_id', group: 'Chat do app', label: 'Canal do chat do app', help: 'Cada mensagem do chat do app aparece aqui também. Vazio: só no app.', kind: 'channel', default: '' },
+  { key: 'app_chat_voice_channel_id', group: 'Chat do app', label: 'Canal de voz do chat do app', help: 'Quem tem o script vê quantas pessoas estão neste canal de voz e entra por um botão no chat. Vazio: sem chat de voz.', kind: 'voice', default: '' },
   { key: 'app_chat_banned_nicks', group: 'Chat do app', label: 'Nicks bloqueados', help: 'Um nick do Habblet por linha. Quem estiver aqui não consegue mandar mensagens no chat do app.', kind: 'textarea', default: '', max: 4000 },
 
   { key: 'embed_color', group: 'Aparência', label: 'Cor dos embeds', kind: 'color', default: '#C9A227' },
