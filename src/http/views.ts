@@ -20,7 +20,7 @@ export function announceableChannels(directory: DirectoryData, settings: Setting
 
 export interface DirectoryData {
   guild?: { name: string; memberCount: number };
-  channels: { id: string; name: string; type: 'text' | 'category'; parentId?: string | null }[];
+  channels: { id: string; name: string; type: 'text' | 'category' | 'voice'; parentId?: string | null }[];
   roles: { id: string; name: string }[];
 }
 
@@ -321,6 +321,8 @@ function renderField(def: SettingDef, value: string, directory: DirectoryData, e
       return inline(select(directory.channels.filter((c) => c.type === 'text'), '# '), Boolean(value));
     case 'category':
       return inline(select(directory.channels.filter((c) => c.type === 'category'), '📁 '), Boolean(value));
+    case 'voice':
+      return inline(select(directory.channels.filter((c) => c.type === 'voice'), '🔊 '), Boolean(value));
     case 'role':
       return inline(select(directory.roles, '@'), Boolean(value));
     case 'roles':

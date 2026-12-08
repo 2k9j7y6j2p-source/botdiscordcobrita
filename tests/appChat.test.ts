@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { openDb } from '../src/db.js';
-import { APP_CHAT_LIMITS, AppChat, cleanChatText, parseBannedNicks, type AppChatMessage } from '../src/features/appChat.js';
-import { buildServer } from '../src/http/server.js';
+import { APP_CHAT_LIMITS, AppChat, appChatVoiceReader, cleanChatText, parseBannedNicks, type AppChatMessage } from '../src/features/appChat.js';
+import { buildServer, validateSettings } from '../src/http/server.js';
 import { Settings } from '../src/settings.js';
 
 function setup(opts: { banned?: string[]; enabled?: boolean } = {}) {
@@ -121,5 +121,65 @@ describe('chat do app: rotas', () => {
       directory: { load: async () => ({ channels: [], roles: [] }) },
     });
     expect((await app.inject({ url: '/app-chat/mensagens' })).statusCode).toBe(404);
+  });
+});
+
+describe('chat de voz do app', () => {
+  function voiceSetup(channelId = 'v1') {
+    const db = openDb(':memory:');
+    const settings = new Settings(db);
+    settings.setMany({ app_chat_voice_channel_id: channelId });
+    const member = (name: string, bot = false) => ({ displayName: name, user: { bot } });
+    const createInvite = vi.fn(async () => ({ url: 'https://discord.gg/voz123' }));
+    const channel = {
+      id: 'v1', guildId: 'g1', name: '🔊 Chat do app', isVoiceBased: () => true, createInvite,
+      members: new Map([['1', member('Cobra')], ['2', member('Martinha')], ['3', member('Bot do servidor', true)]]),
+    };
+    const fetch = vi.fn(async (id: string) => (id === 'v1' ? channel : null));
+    const guild = { channels: { fetch } };
+    const ctx = { db, settings, env: { DISCORD_GUILD_ID: 'g1' }, client: { guilds: { cache: { get: () => guild } } } };
+    return { ctx: ctx as never, createInvite, fetch, channel };
+  }
+
+  it('mostra quem está no canal (sem bots) e cria o convite uma vez só', async () => {
+    const t = voiceSetup();
+    const ler = appChatVoiceReader(t.ctx, 0);
+    expect(await ler()).toEqual({ canal: '🔊 Chat do app', link: 'https://discord.gg/voz123', total: 2, nomes: ['Cobra', 'Martinha'] });
+    await ler();
+    expect(t.createInvite).toHaveBeenCalledTimes(1);
+  });
+
+  it('guarda a resposta por um tempo e devolve null sem canal escolhido', async () => {
+    const t = voiceSetup();
+    const ler = appChatVoiceReader(t.ctx, 60_000);
+    await ler();
+    await ler();
+    expect(t.fetch).toHaveBeenCalledTimes(1);
+    expect(await appChatVoiceReader(voiceSetup('').ctx)()).toBeNull();
+  });
+
+  it('sem permissão de criar convite, usa o link direto do canal', async () => {
+    const t = voiceSetup();
+    t.createInvite.mockRejectedValueOnce(new Error('Missing Permissions'));
+    expect((await appChatVoiceReader(t.ctx, 0)())?.link).toBe('https://discord.com/channels/g1/v1');
+  });
+
+  it('a rota /app-chat/voz devolve o canal; o painel só aceita canal de voz', async () => {
+    const db = openDb(':memory:');
+    const chat = new AppChat(db, { enabled: () => true, bannedNicks: () => [] });
+    const app = buildServer({
+      db, settings: new Settings(db), appChat: chat,
+      appChatVoice: async () => ({ canal: 'voz', link: 'https://discord.gg/x', total: 1, nomes: ['Cobra'] }),
+      audit: { log: vi.fn(async () => undefined), error: vi.fn(async () => undefined) },
+      adminPassword: 'x'.repeat(20), sessionSecret: 'y'.repeat(40), trustProxy: false, cookieSecure: true,
+      isDiscordReady: () => true, onSiteEvent: vi.fn(async () => undefined), onSettingsChanged: vi.fn(async () => undefined),
+      directory: { load: async () => ({ channels: [], roles: [] }) },
+    });
+    const r = await app.inject({ url: '/app-chat/voz' });
+    expect(r.json()).toEqual({ voz: { canal: 'voz', link: 'https://discord.gg/x', total: 1, nomes: ['Cobra'] } });
+
+    const directory = { channels: [{ id: 't1', name: 'geral', type: 'text' as const }, { id: 'v1', name: 'voz', type: 'voice' as const }], roles: [] };
+    expect(validateSettings(new URLSearchParams({ app_chat_voice_channel_id: 'v1' }), directory).errors.app_chat_voice_channel_id).toBeUndefined();
+    expect(validateSettings(new URLSearchParams({ app_chat_voice_channel_id: 't1' }), directory).errors.app_chat_voice_channel_id).toBe('Canal de voz inválido.');
   });
 });

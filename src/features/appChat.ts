@@ -1,6 +1,6 @@
-import { escapeMarkdown } from 'discord.js';
-import { getTextChannel, type AppContext } from '../context.js';
-import type { Db } from '../db.js';
+import { escapeMarkdown, type VoiceBasedChannel } from 'discord.js';
+import { getGuild, getTextChannel, type AppContext } from '../context.js';
+import { getMeta, setMeta, type Db } from '../db.js';
 
 /**
  * Chat do app (Script do VINIPETTER). Só quem tem o script consegue falar: as mensagens passam pelo ajudante
@@ -115,4 +115,58 @@ export async function mirrorAppChat(ctx: AppContext, message: AppChatMessage): P
     content: `**${escapeMarkdown(message.nick)}**: ${escapeMarkdown(message.texto)}`,
     allowedMentions: { parse: [] },
   });
+}
+
+/** Chat de voz do app: o canal de voz do Discord escolhido no painel, quem está lá e o convite para entrar. */
+export interface AppChatVoice {
+  canal: string;
+  link: string;
+  total: number;
+  nomes: string[];
+}
+
+/**
+ * Lê o canal de voz do chat do app (sem contar bots). O convite é criado uma vez e fica guardado; a resposta fica
+ * guardada por 15 s para não perguntar ao Discord a cada pedido dos scripts.
+ */
+export function appChatVoiceReader(ctx: Pick<AppContext, 'client' | 'env' | 'settings' | 'db'>, cacheMs = 15_000): () => Promise<AppChatVoice | null> {
+  let cache: { at: number; channelId: string; value: AppChatVoice | null } | null = null;
+  return async () => {
+    const channelId = ctx.settings.get('app_chat_voice_channel_id');
+    if (!channelId) return null;
+    if (cache && cache.channelId === channelId && Date.now() - cache.at < cacheMs) return cache.value;
+    const guild = await getGuild(ctx as AppContext);
+    let channel = null;
+    try {
+      channel = await guild.channels.fetch(channelId);
+    } catch {
+      channel = null;
+    }
+    let value: AppChatVoice | null = null;
+    if (channel?.isVoiceBased()) {
+      const pessoas = [...channel.members.values()].filter((m) => !m.user.bot);
+      value = { canal: channel.name, total: pessoas.length, nomes: pessoas.slice(0, 12).map((m) => m.displayName), link: await voiceInvite(ctx.db, channel) };
+    }
+    cache = { at: Date.now(), channelId, value };
+    return value;
+  };
+}
+
+const INVITE_KEY = 'app_chat_voice_invite';
+
+/** Convite permanente para o canal de voz (criado uma vez); sem permissão, o link direto do canal (só para quem já é do servidor). */
+async function voiceInvite(db: Db, channel: VoiceBasedChannel): Promise<string> {
+  try {
+    const saved = JSON.parse(getMeta(db, INVITE_KEY) ?? 'null') as { channelId?: string; url?: string } | null;
+    if (saved?.channelId === channel.id && saved.url) return saved.url;
+  } catch {
+    // valor antigo estragado: cria de novo
+  }
+  try {
+    const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'Chat de voz do app (Script do VINIPETTER)' });
+    setMeta(db, INVITE_KEY, JSON.stringify({ channelId: channel.id, url: invite.url }));
+    return invite.url;
+  } catch {
+    return `https://discord.com/channels/${channel.guildId}/${channel.id}`;
+  }
 }

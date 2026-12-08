@@ -18,7 +18,7 @@ import { logMemberMovement } from './features/moderation.js';
 import { syncSiteRankings, syncTeamRanking } from './features/rankings.js';
 import { handleMemberJoin } from './features/welcome.js';
 import { buildServer } from './http/server.js';
-import { AppChat, mirrorAppChat, parseBannedNicks } from './features/appChat.js';
+import { AppChat, appChatVoiceReader, mirrorAppChat, parseBannedNicks } from './features/appChat.js';
 import type { DirectoryData } from './http/views.js';
 import { handleInteraction } from './interactions.js';
 import { HabbletClient } from './integrations/habblet.js';
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
   const ajustes = aplicarAjustesOficiais(db, settings, env.DISCORD_GUILD_ID);
   if (ajustes.length) console.info(`Ajustes do servidor oficial aplicados: ${ajustes.join(', ')}`);
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates],
   });
   const site = env.SITE_API_URL ? new HttpSiteApi(env.SITE_API_URL, env.SITE_API_KEY) : null;
   const rares = env.RARES_SOURCE === 'site' ? site : new LocalRareSource(env.RARES_FILE, env.RARES_IMAGE_URL, env.RARES_IMAGE_DIR);
@@ -106,6 +106,7 @@ async function main(): Promise<void> {
 
   const server = buildServer({
     db, settings, appChat,
+    appChatVoice: appChatVoiceReader(ctx),
     audit: ctx.audit,
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
@@ -130,6 +131,7 @@ async function main(): Promise<void> {
         for (const c of channels.values()) {
           if (c?.type === ChannelType.GuildCategory) list.push({ id: c.id, name: c.name, type: 'category' });
           else if (c?.type === ChannelType.GuildText || c?.type === ChannelType.GuildAnnouncement) list.push({ id: c.id, name: c.name, type: 'text', parentId: c.parentId });
+          else if (c?.type === ChannelType.GuildVoice || c?.type === ChannelType.GuildStageVoice) list.push({ id: c.id, name: c.name, type: 'voice', parentId: c.parentId });
         }
         list.sort((a, b) => a.name.localeCompare(b.name, 'pt'));
         return {
