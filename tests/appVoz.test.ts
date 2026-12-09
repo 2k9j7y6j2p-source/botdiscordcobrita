@@ -98,3 +98,32 @@ describe('/atualizacao', () => {
     expect(m.components[0]!.toJSON().components.map((c) => (c as { url?: string }).url)).toEqual([LINKS_SCRIPTS.script, LINKS_SCRIPTS.ajudante]);
   });
 });
+
+import { renderSettings } from '../src/http/views.js';
+
+describe('painel: botão do aviso de atualização', () => {
+  it('mostra o botão na aba Chat do app e o resultado do envio', () => {
+    const db = openDb(':memory:');
+    const base = { settings: new Settings(db), directory: { channels: [], roles: [] }, csrf: 'x' };
+    const h = renderSettings(base);
+    expect(h).toContain('action="/admin/atualizacao"');
+    expect(h).toContain('📢 Enviar aviso de atualização');
+    expect(renderSettings({ ...base, atualizacao: { ok: true, url: 'https://discord.com/channels/1/2/3' } })).toContain('Aviso de atualização enviado');
+    expect(renderSettings({ ...base, atualizacao: { ok: false, erro: 'sem canal' } })).toContain('não foi enviado: sem canal');
+  });
+});
+
+import { renderLogin } from '../src/http/views.js';
+
+describe('painel: nome configurável', () => {
+  it('usa o Nome do painel no título, no topo e no login', () => {
+    const db = openDb(':memory:');
+    const settings = new Settings(db);
+    settings.setMany({ panel_name: 'čøbřǎ ťööłs' });
+    const h = renderSettings({ settings, directory: { channels: [], roles: [] }, csrf: 'x' });
+    expect(h).toContain('<title>Painel do bot · čøbřǎ ťööłs</title>');
+    expect(h).toContain('<b>čøbřǎ</b><span>ťööłs</span>');
+    expect(renderLogin(undefined, 'čøbřǎ ťööłs')).toContain('<b>čøbřǎ</b><span>ťööłs</span>');
+    expect(renderLogin()).toContain('<b>Império</b><span>Habblet</span>');
+  });
+});

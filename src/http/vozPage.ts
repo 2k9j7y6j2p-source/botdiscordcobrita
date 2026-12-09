@@ -1,32 +1,33 @@
 /** 🎙 Janelinha de voz do chat do app: abre a partir do jogo com um ingresso de uso único em #t=... */
 export const VOZ_HTML = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Voz · Chat do Script</title>
+<title>Voz · Chat čøbřǎ ťööłs</title>
 <style>
   :root { --bg:#1c1f2e; --side:#161927; --dark:#11131d; --tx:#e4e6ef; --mute:#8d93ab; --line:#343a55; --gold:#f5c542; --ok:#3ecf7a; --bad:#f28b82; }
   * { box-sizing: border-box; }
   body { margin:0; min-height:100vh; background:linear-gradient(#1e2233,#11131d); color:var(--tx); font:14px/1.45 Ubuntu,"Noto Sans",Helvetica,Arial,sans-serif; }
-  header { display:flex; align-items:center; gap:8px; padding:12px 16px; border-bottom:1px solid var(--line); background:linear-gradient(90deg,#2a2f4a,#1c1f2e 70%); }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); background:linear-gradient(90deg,#2a2f4a,#1c1f2e 70%); }
   header b { color:var(--gold); font-size:15px; }
   header span { color:var(--mute); font-size:12px; margin-left:auto; }
-  main { padding:16px; }
+  main { padding:10px 12px; }
   .st { padding:10px 12px; border-radius:10px; background:var(--side); border:1px solid var(--line); color:var(--mute); margin-bottom:12px; }
   .st.erro { color:var(--bad); border-color:#6b3b3d; background:#2a1d22; }
   ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
-  li { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:12px; background:var(--side); border:1px solid var(--line); }
-  .av { width:36px; height:36px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff; flex:none; transition:box-shadow .1s; }
+  li { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:12px; background:var(--side); border:1px solid var(--line); }
+  .av { width:30px; height:30px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff; flex:none; transition:box-shadow .1s; }
   li.fala .av { box-shadow:0 0 0 3px var(--ok), 0 0 12px rgba(62,207,122,.7); }
   .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; }
   .tag { font-size:11px; color:var(--mute); }
-  .bar { display:flex; gap:8px; margin-top:16px; }
-  button { flex:1; padding:11px; border:0; border-radius:12px; font:inherit; font-weight:800; cursor:pointer; }
+  .bar { display:flex; gap:6px; margin-top:12px; position:sticky; bottom:0; }
+  button { flex:1; padding:9px; border:0; border-radius:12px; font:inherit; font-weight:800; cursor:pointer; }
   #mudo { background:linear-gradient(#ffd24a,#f5b400); color:#231a00; box-shadow:0 2px 0 #b88300; }
   #mudo.on { background:#4e5058; color:#fff; box-shadow:none; }
   #sair { background:#3b2a2b; color:var(--bad); border:1px solid #6b3b3d; }
-  .dica { margin-top:14px; color:var(--mute); font-size:12px; }
+  .dica { margin-top:10px; color:var(--mute); font-size:11px; }
+  ul { max-height:calc(100vh - 190px); overflow:auto; }
 </style></head>
 <body>
-<header><b>🎙 Voz do Chat do Script</b><span id="sala"></span></header>
+<header><b>🎙 Voz do Chat čøbřǎ ťööłs</b><span id="sala"></span></header>
 <main>
   <div class="st" id="st">Conectando…</div>
   <ul id="lista"></ul>
@@ -148,7 +149,7 @@ export const VOZ_JS = `(() => {
     S = r.json; ice = r.json.ice || [];
     eu.nick = S.nick;
     $('#sala').textContent = S.nomeSala || '';
-    document.title = '🎙 ' + (S.nomeSala || 'Voz') + ' · Chat do Script';
+    document.title = '🎙 ' + (S.nomeSala || 'Voz') + ' · Chat čøbřǎ ťööłs';
     const meu = linha(S.pid, S.nick, true); medidor(local, meu);
     for (const p of S.participantes) await oferecer(p.pid, p.nick);
     $('#mudo').hidden = false; $('#sair').hidden = false;
