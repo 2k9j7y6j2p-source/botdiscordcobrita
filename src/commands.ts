@@ -9,8 +9,13 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('meunick').setDescription('Escolher o seu nick do Habblet: o bot troca o seu apelido e dá o cargo de membro')
     .setContexts(InteractionContextType.Guild)
-    .addStringOption((o) => o.setName('nick').setDescription('Seu nick no Habblet').setRequired(true).setMinLength(2).setMaxLength(32))
-    .addUserOption((o) => o.setName('membro').setDescription('Só staff: escolher o nick de outra pessoa')),
+    .addStringOption((o) => o.setName('nick').setDescription('Seu nick no Habblet').setRequired(true).setMinLength(2).setMaxLength(32)),
+  new SlashCommandBuilder()
+    .setName('darnick').setDescription('Dar o nick do Habblet a um membro: troca o apelido e dá o cargo de membro (staff)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames)
+    .setContexts(InteractionContextType.Guild)
+    .addUserOption((o) => o.setName('membro').setDescription('Membro').setRequired(true))
+    .addStringOption((o) => o.setName('nick').setDescription('Nick dele no Habblet').setRequired(true).setMinLength(2).setMaxLength(32)),
   new SlashCommandBuilder()
     .setName('anuncio').setDescription('Criar uma publicação oficial através do bot')
     .addChannelOption((o) => o.setName('canal').setDescription('Canal onde será publicado').setRequired(true)
