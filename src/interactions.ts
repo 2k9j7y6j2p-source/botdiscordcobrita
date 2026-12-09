@@ -18,6 +18,7 @@ import {
 import { handleHelpCommand, handleSetupCommand } from './features/setup.js';
 import { handleEvaluateCommand, handlePanelButton, handlePanelModal, handlePanelSelect } from './features/evaluationPanel.js';
 import { handleRoomButton } from './features/roomReader.js';
+import { handleVincularCommand } from './features/appPrivate.js';
 
 /** Reputação, preços e avaliação: só respondem onde NOVAS_FERRAMENTAS=true. */
 async function routeNovas(ctx: AppContext, interaction: Interaction<'cached'>): Promise<boolean> {
@@ -76,6 +77,7 @@ async function route(ctx: AppContext, interaction: Interaction<'cached'>): Promi
       case 'mutar': return handleMuteCommand(ctx, interaction);
       case 'dar-ponto': return handleGivePoints(ctx, interaction);
       case 'resetar-ranking': return handleResetRanking(ctx, interaction);
+      case 'vincular': return handleVincularCommand(ctx, interaction);
     }
     return;
   }

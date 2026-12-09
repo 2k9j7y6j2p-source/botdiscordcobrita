@@ -188,6 +188,12 @@ CREATE TABLE IF NOT EXISTS news_seen (news_id TEXT PRIMARY KEY, seen_at INTEGER 
 CREATE TABLE IF NOT EXISTS webhook_events (event_id TEXT PRIMARY KEY, received_at INTEGER NOT NULL);
 -- Chat do app (Script do VINIPETTER): só as últimas mensagens ficam guardadas.
 CREATE TABLE IF NOT EXISTS app_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, nick TEXT NOT NULL, texto TEXT NOT NULL, em INTEGER NOT NULL);
+-- Chats privados do app: a chave secreta do ajudante (só o hash) ligada à conta do Discord por /vincular.
+CREATE TABLE IF NOT EXISTS app_link_codes (codigo TEXT PRIMARY KEY, token_hash TEXT NOT NULL, nick TEXT NOT NULL, expira INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS app_links (token_hash TEXT PRIMARY KEY, discord_id TEXT NOT NULL, nick TEXT NOT NULL, em INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS app_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, dono TEXT NOT NULL, voz TEXT, em INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS app_group_members (group_id INTEGER NOT NULL, discord_id TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (group_id, discord_id));
+CREATE TABLE IF NOT EXISTS app_group_msgs (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL, nick TEXT NOT NULL, texto TEXT NOT NULL, em INTEGER NOT NULL);
 `;
 
 export function openDb(path: string): Db {
