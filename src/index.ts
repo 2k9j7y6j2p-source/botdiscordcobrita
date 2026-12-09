@@ -1,3 +1,4 @@
+import { aplicarNicks, textoNicks } from './features/meuNick.js';
 import { ChannelType, Client, Events, GatewayIntentBits } from 'discord.js';
 import { AuditLog } from './audit.js';
 import { registerCommands } from './commands.js';
@@ -159,6 +160,13 @@ async function main(): Promise<void> {
       if (env.REGISTER_COMMANDS) await guarded('commands', 'Falha ao registar os comandos', () => registerCommands(env));
       else console.info('Modo silencioso: comandos não registados neste servidor.');
       await guarded('panels', 'Falha ao publicar as mensagens fixas', () => syncPanels(ctx));
+      if (ctx.settings.flag('meunick_enabled')) {
+        await guarded('meunick-sync', 'Falha ao repor os apelidos do /meunick', async () => {
+          const guild = await client.guilds.fetch(env.DISCORD_GUILD_ID);
+          const r = await aplicarNicks(ctx, guild);
+          if (r.total) console.info(`/meunick: ${textoNicks(r).replace(/\n/g, ' ')}`);
+        });
+      }
       const rares = every(RARES_SYNC_MS, 'site-sync', 'Falha ao sincronizar os possíveis raros', () => syncPossibleRares(ctx));
       const news = every(NEWS_SYNC_MS, 'habblet-news', 'Falha ao consultar as notícias do Habblet', () => syncNews(ctx));
       const xClient = env.X_BEARER_TOKEN ? new XClient(env.X_BEARER_TOKEN) : null;
