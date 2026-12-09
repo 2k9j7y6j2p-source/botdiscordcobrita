@@ -7,6 +7,11 @@ export const commands = [
     .setContexts(InteractionContextType.Guild)
     .addStringOption((o) => o.setName('codigo').setDescription('O código que aparece no 💬 Chat do jogo').setRequired(true).setMinLength(6).setMaxLength(6)),
   new SlashCommandBuilder()
+    .setName('meunick').setDescription('Escolher o seu nick do Habblet: o bot troca o seu apelido e dá o cargo de membro')
+    .setContexts(InteractionContextType.Guild)
+    .addStringOption((o) => o.setName('nick').setDescription('Seu nick no Habblet').setRequired(true).setMinLength(2).setMaxLength(32))
+    .addUserOption((o) => o.setName('membro').setDescription('Só staff: escolher o nick de outra pessoa')),
+  new SlashCommandBuilder()
     .setName('anuncio').setDescription('Criar uma publicação oficial através do bot')
     .addChannelOption((o) => o.setName('canal').setDescription('Canal onde será publicado').setRequired(true)
       .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
