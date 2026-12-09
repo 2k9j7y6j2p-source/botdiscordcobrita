@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleMeuNickCommand } from '../src/features/meuNick.js';
+import { aplicarNicks, handleMeuNickCommand, textoNicks } from '../src/features/meuNick.js';
+import { saveLink } from '../src/features/habbletLinks.js';
 import { getLink } from '../src/features/habbletLinks.js';
 import { fakeContext } from './helpers.js';
 
@@ -120,5 +121,19 @@ describe('/meunick', () => {
     await handleMeuNickCommand(ctx, i);
     expect(dono.setNickname).not.toHaveBeenCalled();
     expect(texto(i)).toContain('dono do servidor');
+  });
+
+  it('aplicarNicks repõe apelido e cargo de quem já tem nick', async () => {
+    const { ctx, db } = ligado();
+    saveLink(db, 'a', { name: 'Cobra' }, 'declarado', 'a');
+    saveLink(db, 'b', { name: 'Amiga' }, 'manual', 'adm');
+    saveLink(db, 'c', { name: 'Sumiu' }, 'declarado', 'c');
+    const a = member('a'); const b = member('b', { manageable: false });
+    const guild = { members: { fetch: vi.fn(async (id: string) => { const m = ({ a, b } as any)[id]; if (!m) throw new Error('x'); return m; }) } } as any;
+    const r = await aplicarNicks(ctx, guild);
+    expect(r).toEqual({ total: 3, apelidos: 1, cargos: 2, semPermissao: 1, fora: 1 });
+    expect(a.setNickname).toHaveBeenCalledWith('Cobra', '/meunick: repor o apelido');
+    expect(b.setNickname).not.toHaveBeenCalled();
+    expect(textoNicks(r)).toContain('acima do cargo do bot');
   });
 });

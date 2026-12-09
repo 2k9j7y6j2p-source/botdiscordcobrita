@@ -17,6 +17,10 @@ export const commands = [
     .addUserOption((o) => o.setName('membro').setDescription('Membro').setRequired(true))
     .addStringOption((o) => o.setName('nick').setDescription('Nick dele no Habblet').setRequired(true).setMinLength(2).setMaxLength(32)),
   new SlashCommandBuilder()
+    .setName('atualizar-nicks').setDescription('Pôr o apelido e o cargo em todos que já escolheram o nick (staff)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames)
+    .setContexts(InteractionContextType.Guild),
+  new SlashCommandBuilder()
     .setName('anuncio').setDescription('Criar uma publicação oficial através do bot')
     .addChannelOption((o) => o.setName('canal').setDescription('Canal onde será publicado').setRequired(true)
       .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
