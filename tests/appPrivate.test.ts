@@ -87,7 +87,7 @@ describe('chats privados: grupos', () => {
     expect(await priv.grupos(sugar)).toEqual([]);
 
     const lista = await priv.grupos(marta);
-    expect(lista).toEqual([{ id, nome: 'Amigas', dono: false, membros: ['Cobra', 'Martinha'], voz: { link: 'https://discord.com/channels/1/voz1', total: 1 } }]);
+    expect(lista).toEqual([{ id, nome: 'Amigas', dono: false, membros: ['Cobra', 'Martinha'], voz: { link: 'https://discord.com/channels/1/voz1', total: 1 }, ultima: null }]);
 
     expect(priv.enviar(cobra, id, ' oi  amiga ')).toMatchObject({ ok: true, mensagem: { nick: 'Cobra', texto: 'oi amiga' } });
     expect(priv.enviar(cobra, id, 'de novo')).toEqual({ ok: false, erro: 'devagar' });
@@ -97,6 +97,7 @@ describe('chats privados: grupos', () => {
     const m = priv.mensagens(marta, id, 0);
     expect(m.ok && m.mensagens.map((x) => x.texto)).toEqual(['oi amiga', 'oii']);
     const desde = m.ok ? m.mensagens[0]!.id : 0;
+    expect((await priv.grupos(cobra))[0]!.ultima).toEqual({ id: desde + 1, nick: 'Martinha' });
     const m2 = priv.mensagens(marta, id, desde);
     expect(m2.ok && m2.mensagens.map((x) => x.texto)).toEqual(['oii']);
 

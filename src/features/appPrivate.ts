@@ -27,6 +27,8 @@ export interface Grupo {
   dono: boolean;
   membros: string[];
   voz: GrupoVoz | null;
+  /** A mensagem mais nova (para o app contar as não lidas). */
+  ultima: { id: number; nick: string } | null;
 }
 
 export interface GrupoMsg {
@@ -112,7 +114,8 @@ export class AppPrivate {
       const membros = (this.db.prepare('SELECT nick FROM app_group_members WHERE group_id = ? ORDER BY nick COLLATE NOCASE').all(g.id) as { nick: string }[]).map((m) => m.nick);
       let voz: GrupoVoz | null = null;
       if (g.voz && this.discord) voz = await this.discord.voz(g.voz).catch(() => null);
-      out.push({ id: g.id, nome: g.nome, dono: g.dono === conta.discordId, membros, voz });
+      const ultima = (this.db.prepare('SELECT id, nick FROM app_group_msgs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(g.id) as { id: number; nick: string } | undefined) ?? null;
+      out.push({ id: g.id, nome: g.nome, dono: g.dono === conta.discordId, membros, voz, ultima: ultima ? { id: ultima.id, nick: ultima.nick } : null });
     }
     return out;
   }
