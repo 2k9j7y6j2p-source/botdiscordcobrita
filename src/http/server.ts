@@ -322,7 +322,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   if (options.appPrivate) {
     const priv = options.appPrivate;
     const PRIV_CODES: Record<PrivErro, number> = {
-      token: 400, nick: 400, nome: 400, texto: 400, codigo: 400, grupo: 404, dono: 403, nao_vinculado: 404, ja_membro: 409, cheio: 409, devagar: 429,
+      token: 400, nick: 400, discord: 400, nome: 400, texto: 400, codigo: 400, grupo: 404, dono: 403, nao_vinculado: 404, ja_membro: 409, cheio: 409, devagar: 429,
     };
     const corpo = (raw: unknown): Record<string, unknown> | null => {
       try {
@@ -344,9 +344,33 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       if (!b) return reply.code(400).send({ erro: 'json' });
       return responder(reply, priv.pedirCodigo({ nick: b.nick, token: request.headers['x-app-token'], ip: request.ip }));
     });
+    app.post('/app-chat/conta/entrar', async (request, reply) => {
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      const r = priv.entrar({ nick: b.nick, token: request.headers['x-app-token'], ip: request.ip });
+      if (!r.ok) return responder(reply, r);
+      return reply.header('Cache-Control', 'no-store').send({ conta: { nick: r.conta.nick, discord: await priv.discordNome(r.conta) } });
+    });
     app.get('/app-chat/conta', async (request, reply) => {
       const conta = quem(request);
-      return reply.header('Cache-Control', 'no-store').send({ conta: conta ? { nick: conta.nick } : null });
+      return reply.header('Cache-Control', 'no-store').send({ conta: conta ? { nick: conta.nick, discord: await priv.discordNome(conta) } : null });
+    });
+    app.post('/app-chat/conta/discord', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, await priv.definirDiscord(conta, b.discordId));
+    });
+    app.get('/app-chat/pessoas', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      return reply.header('Cache-Control', 'no-store').send({ pessoas: priv.pessoas(conta, (request.query as { q?: string }).q) });
+    });
+    app.get('/app-chat/discord/membros', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      return reply.header('Cache-Control', 'no-store').send({ membros: await priv.membrosDiscord((request.query as { q?: string }).q) });
     });
     app.get('/app-chat/grupos', async (request, reply) => {
       const conta = quem(request);
