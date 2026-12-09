@@ -303,7 +303,9 @@ describe('tickets', () => {
     await handleTicketButton(h.ctx, button('ticket:close-confirm:1', staff));
     expect(h.transcripts.send).toHaveBeenCalledTimes(1);
     expect(h.transcripts.send.mock.invocationCallOrder[0]!).toBeLessThan(h.ticket.delete.mock.invocationCallOrder[0]!);
-    expect(h.transcripts.sent[0].files[0].name).toBe('ticket-0001.html');
+    // O HTML da conversa não vai para o canal de log, que outras pessoas podem ver.
+    expect(h.transcripts.sent[0].files ?? []).toEqual([]);
+    expect(JSON.stringify(h.transcripts.sent[0].embeds)).toContain('Conversa completa');
     expect(h.db.prepare('SELECT status, closed_by FROM tickets').get()).toEqual({ status: 'closed', closed_by: 's' });
     expect((h.audit.log.mock.calls[0] as any[])[0]).toBe('Ticket encerrado');
   });

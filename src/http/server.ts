@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -12,7 +12,7 @@ import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
 import { SETTINGS, type Settings } from '../settings.js';
 import { PANEL_SCRIPT, THEME_SCRIPT } from './panelScript.js';
-import { announceableChannels, renderLogin, renderSettings, type DirectoryData, type SettingsView } from './views.js';
+import { announceableChannels, renderLogin, renderSettings, renderTranscriptList, type DirectoryData, type SettingsView } from './views.js';
 import { USERSCRIPTS, fetchUserscript, renderScriptPage } from './scriptPage.js';
 
 export { announceableChannels };
@@ -41,6 +41,8 @@ export interface ServerOptions {
   onSiteEvent: (event: SiteEvent) => Promise<void>;
   onSettingsChanged: () => Promise<void>;
   isDiscordReady: () => boolean;
+  /** Pasta onde ficam as conversas dos tickets fechados (só no painel, com sessão). */
+  transcriptsDir?: string;
   /** Pasta onde ficam as imagens enviadas pelo painel (servidas em /media). */
   uploadsDir?: string;
   /** Publica um anúncio geral nos canais escolhidos no painel. */
@@ -95,6 +97,7 @@ const LOGO = (() => {
 
 const UPLOAD_MAX = 8 * 1024 * 1024;
 const MEDIA_NAME = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/;
+const TRANSCRIPT_NAME = /^ticket-\d{4,}\.html$/;
 const MEDIA_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 
 /** Reconhece a imagem pelos primeiros bytes (não confia no tipo enviado pelo navegador). */
@@ -462,6 +465,26 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   };
 
   app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin())));
+
+  // Conversas dos tickets fechados: só com sessão no painel (o canal de log já não leva o HTML).
+  const transcriptsDir = options.transcriptsDir ?? join('data', 'transcripts');
+  app.get('/admin/transcripts', async (request, reply) => {
+    if (!authed(request)) return reply.redirect('/admin/login', 303);
+    let files: string[] = [];
+    try { files = readdirSync(transcriptsDir).filter((f) => TRANSCRIPT_NAME.test(f)); } catch { /* ainda não há nenhum */ }
+    files.sort((a, b) => Number(b.match(/\d+/)![0]) - Number(a.match(/\d+/)![0]));
+    return html(reply, renderTranscriptList(files));
+  });
+  app.get('/admin/transcripts/:file', async (request, reply) => {
+    if (!authed(request)) return reply.redirect('/admin/login', 303);
+    const { file } = request.params as { file: string };
+    if (!TRANSCRIPT_NAME.test(file)) return reply.code(404).send({ error: 'not_found' });
+    try {
+      return html(reply, readFileSync(join(transcriptsDir, file), 'utf8'));
+    } catch {
+      return reply.code(404).send({ error: 'not_found' });
+    }
+  });
 
   app.post('/admin/login', async (request, reply) => {
     const now = Date.now();
