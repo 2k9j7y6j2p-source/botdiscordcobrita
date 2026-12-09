@@ -220,7 +220,7 @@ export class AppPrivate {
     const alvoVoz = this.vozId(alvo.discord_id);
     if (this.discord && alvoVoz) {
       if (g.voz) await this.discord.permitir(g.voz, alvoVoz).catch(() => undefined);
-      await this.discord.avisar(alvoVoz, `🔒 **${conta.nick}** te colocou no chat privado **${g.nome}** do Script do VINIPETTER. Abra o 💬 Chat no jogo para conversar.`).catch(() => undefined);
+      await this.discord.avisar(alvoVoz, `🔒 **${conta.nick}** te colocou no chat privado **${g.nome}** do Chat čøbřǎ ťööłs. Abra o 💬 Chat no jogo para conversar.`).catch(() => undefined);
     }
     return { ok: true, nick: alvo.nick };
   }
@@ -283,7 +283,7 @@ export function privateDiscord(ctx: AppContext): PrivateDiscord {
         name: `🔒 ${nome}`.slice(0, 90),
         type: ChannelType.GuildVoice,
         parent: categoria,
-        reason: 'Chat privado do app (Script do VINIPETTER)',
+        reason: 'Chat privado čøbřǎ ťööłs',
         permissionOverwrites: [
           { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
           { id: ctx.client.user!.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect, PermissionFlagsBits.ManageChannels] },

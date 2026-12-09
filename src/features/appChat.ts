@@ -163,7 +163,7 @@ async function voiceInvite(db: Db, channel: VoiceBasedChannel): Promise<string> 
     // valor antigo estragado: cria de novo
   }
   try {
-    const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'Chat de voz do app (Script do VINIPETTER)' });
+    const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'Chat de voz čøbřǎ ťööłs' });
     setMeta(db, INVITE_KEY, JSON.stringify({ channelId: channel.id, url: invite.url }));
     return invite.url;
   } catch {

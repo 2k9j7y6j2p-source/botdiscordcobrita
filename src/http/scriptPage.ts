@@ -12,7 +12,7 @@ export const USERSCRIPTS: Record<string, { source: string; title: string }> = {
   },
   'chat-vinipetter.user.js': {
     source: 'https://raw.githubusercontent.com/2k9j7y6j2p-source/copiador-de-quarto/main/chat-vinipetter.user.js',
-    title: 'Script do VINIPETTER — chat',
+    title: 'čøbřǎ ťööłs — chat',
   },
   'assistente-claude.user.js': {
     source: 'https://raw.githubusercontent.com/2k9j7y6j2p-source/copiador-de-quarto/main/copiador-claude.user.js',

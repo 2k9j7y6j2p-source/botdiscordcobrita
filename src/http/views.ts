@@ -233,13 +233,13 @@ const TABS: Tab[] = [
   { id: 'tickets', label: 'Tickets', icon: ICON.ticket, groups: ['Tickets'] },
   { id: 'rankings', label: 'Rankings', icon: ICON.chart, groups: ['Rankings'] },
   { id: 'aparencia', label: 'Aparência', icon: ICON.palette, groups: ['Aparência'], preview: true },
-  { id: 'chat-app', label: 'Chat do app', icon: ICON.discord, groups: ['Chat do app'] },
+  { id: 'chat-app', label: 'Chat čøbřǎ ťööłs', icon: ICON.discord, groups: ['Chat čøbřǎ ťööłs'] },
   { id: 'anuncio', label: 'Anúncio geral', icon: ICON.megaphone, groups: [] },
   { id: 'fixas', label: 'Mensagens Fixas', icon: ICON.pin, groups: [] },
 ];
 const GROUP_INFO: Record<string, { icon: string; sub: string }> = {
   Canais: { icon: '#', sub: 'Configure os canais onde o bot irá atuar.' },
-  'Chat do app': { icon: '💬', sub: 'O chat de quem usa o Script do VINIPETTER: o canal onde as mensagens aparecem e quem está bloqueado.' },
+  'Chat čøbřǎ ťööłs': { icon: '💬', sub: 'O chat de quem usa o čøbřǎ ťööłs: quem está bloqueado, a voz, o /meunick e os avisos de atualização.' },
   Cargos: { icon: '👥', sub: 'Quem é staff, quem recebe cargos e quem pode usar cada comando.' },
   'Boas-vindas': { icon: '👋', sub: 'A mensagem que os novos membros recebem ao entrar.' },
   Verificação: { icon: '🛡️', sub: 'Como os novos membros provam que são donos da conta do Habblet.' },
@@ -262,13 +262,14 @@ function page(title: string, body: string): string {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><link rel="icon" href="${LOGO_URL}">${THEME_BOOT}<style>${CSS}</style></head><body>${body}${SCRIPT}</body></html>`;
 }
 
-function brand(): string {
-  return `<div class="brand"><img src="${LOGO_URL}" alt=""><b>Império</b><span>HABBLET</span></div>`;
+function brand(nome = 'Império Habblet'): string {
+  const [a, ...resto] = nome.trim().split(/\s+/);
+  return `<div class="brand"><img src="${LOGO_URL}" alt=""><b>${e(a ?? '')}</b><span>${e(resto.join(' '))}</span></div>`;
 }
 
-export function renderLogin(error?: string): string {
-  return page('Painel do bot · Império Habblet', `<main class="login"><section class="card">
-${brand()}
+export function renderLogin(error?: string, nome = 'Império Habblet'): string {
+  return page(`Painel do bot · ${nome}`, `<main class="login"><section class="card">
+${brand(nome)}
 ${error ? `<p class="banner bad" role="alert">${e(error)}</p>` : ''}
 <form method="post" action="/admin/login">
 <label for="password">Senha do painel</label>
@@ -378,6 +379,8 @@ export interface SettingsView {
   draft?: Record<string, string>;
   /** Estado do formulário de anúncio geral (erros, rascunho ou resultado da publicação). */
   announce?: { errors?: Record<string, string>; draft?: PanelAnnouncement; results?: PanelAnnouncementResult[] };
+  /** Resultado do botão 📢 Enviar aviso de atualização (aba Chat čøbřǎ ťööłs). */
+  atualizacao?: { ok: true; url: string } | { ok: false; erro: string };
 }
 
 export function renderSettings(view: SettingsView): string {
@@ -398,10 +401,10 @@ ${logout}
 
   const statusCard = `<div class="status${online ? '' : ' off'}"><b><span class="dot"></span>${online ? 'Bot Online' : 'Bot offline'}</b><p>${online ? 'Tudo a funcionar perfeitamente!' : 'O bot não está ligado ao Discord.'}</p></div>`;
   const nav = `<nav class="nav" aria-label="Secções">${TABS.map((t, i) => `<a href="#${t.id}" data-tab-link="${t.id}"${i === 0 ? ' class="on" aria-current="page"' : ''}>${t.icon}<span>${e(t.label)}</span></a>`).join('')}</nav>`;
-  const side = `<aside class="side">${brand()}${nav}${statusCard}</aside>`;
+  const side = `<aside class="side">${brand(get('panel_name'))}${nav}${statusCard}</aside>`;
 
   if (view.loadError) {
-    return page('Painel do bot · Império Habblet', `<div class="app">${side}<main class="main">${top}<p class="banner bad" role="alert">O bot não conseguiu ler os canais e cargos do Discord. Confirme se está ligado e tente novamente.</p></main></div>`);
+    return page(`Painel do bot · ${get('panel_name')}`, `<div class="app">${side}<main class="main">${top}<p class="banner bad" role="alert">O bot não conseguiu ler os canais e cargos do Discord. Confirme se está ligado e tente novamente.</p></main></div>`);
   }
 
   const channelKeys = SETTINGS.filter((s) => s.group === 'Canais' && (s.kind === 'channel' || s.kind === 'category'));
@@ -417,6 +420,8 @@ ${logout}
   const banners = [
     view.saved ? '<p class="banner ok" role="status">✓ Alterações guardadas.</p>' : '',
     view.panelsSynced ? '<p class="banner ok" role="status">✓ Mensagens fixas atualizadas.</p>' : '',
+    view.atualizacao?.ok ? `<p class="banner ok" role="status">✓ Aviso de atualização enviado no Discord. <a href="${e(view.atualizacao.url)}" target="_blank" rel="noopener">Ver a mensagem</a></p>` : '',
+    view.atualizacao && !view.atualizacao.ok ? `<div class="banner bad" role="alert">O aviso de atualização não foi enviado: ${e(view.atualizacao.erro)}</div>` : '',
     Object.keys(errors).length ? `<div class="banner bad" role="alert">Nada foi guardado. Corrija: ${SETTINGS.filter((s) => errors[s.key]).map((s) => `<a href="#f-${s.key}">${e(s.group)} · ${e(s.label)}</a>`).join(', ')}.</div>` : '',
   ].join('');
 
@@ -430,6 +435,10 @@ ${logout}
 
   const announce = renderAnnouncement(view, csrf);
 
+  const avisoAtualizacao = `<section class="card" data-tabs="chat-app"><div class="card-head"><span class="big" aria-hidden="true">📢</span><div><h2>Aviso de atualização</h2><p>Manda no canal de atualizações a versão nova e os botões para atualizar o čøbřǎ ťööłs e o ajudante do chat.</p></div></div>
+<div class="fixas"><form method="post" action="/admin/atualizacao"><input type="hidden" name="csrf" value="${e(csrf)}">
+<label style="display:block;margin-bottom:8px"><span style="display:block;font-weight:600;margin-bottom:4px">O que mudou (opcional)</span><textarea name="mensagem" maxlength="1000" rows="3" style="width:100%;box-sizing:border-box" placeholder="Ex.: Voz nova no chat, botão do chat do lado do chat do jogo…"></textarea></label>
+<button class="btn primary" type="submit">📢 Enviar aviso de atualização</button></form></div></section>`;
   const fixas = `<section class="card" data-tabs="fixas"><div class="card-head"><span class="big" aria-hidden="true">📌</span><div><h2>Mensagens fixas</h2><p>As mensagens de Verificação e da Central de Atendimento.</p></div></div>
 <div class="fixas"><p>Volta a publicar essas mensagens, caso tenham sido apagadas. Guarde primeiro as alterações, porque as que estiverem por guardar perdem-se.</p>
 <form method="post" action="/admin/panels/sync"><input type="hidden" name="csrf" value="${e(csrf)}"><button class="btn primary" type="submit">${ICON.pin} Republicar mensagens fixas</button></form></div></section>`;
@@ -455,13 +464,14 @@ ${logout}
 <div class="tip"><span aria-hidden="true">💡</span><span><b>Dica:</b> veja como ficará a mensagem no seu servidor antes de guardar as alterações.</span></div>
 </aside>`;
 
-  const startTab = view.announce ? ' data-start-tab="anuncio"' : '';
-  return page('Painel do bot · Império Habblet', `<div class="app"${startTab}>${side}
+  const startTab = view.announce ? ' data-start-tab="anuncio"' : view.atualizacao ? ' data-start-tab="chat-app"' : '';
+  return page(`Painel do bot · ${get('panel_name')}`, `<div class="app"${startTab}>${side}
 <main class="main">${top}${banners}${stats}
 <div class="content with-preview" data-content>
 <div>
 <form id="settings" method="post" action="/admin/settings" data-csrf="${e(csrf)}"><input type="hidden" name="csrf" value="${e(csrf)}">${sections}</form>
 ${announce}
+${avisoAtualizacao}
 ${fixas}
 </div>
 ${preview}
