@@ -8,6 +8,8 @@ import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/ann
 import type { AppChat, AppChatVoice } from '../features/appChat.js';
 import type { AppPrivate, PrivErro } from '../features/appPrivate.js';
 import type { AppFotos } from '../features/appFotos.js';
+import { AppVoz } from '../features/appVoz.js';
+import { VOZ_HTML, VOZ_JS } from './vozPage.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
@@ -53,6 +55,7 @@ export interface ServerOptions {
   /** Chats privados do app (quem vinculou pelo /vincular). */
   appPrivate?: AppPrivate;
   appFotos?: AppFotos;
+  appVoz?: AppVoz;
 }
 
 export interface AnnouncementValidation {
@@ -250,6 +253,38 @@ export function buildServer(options: ServerOptions): FastifyInstance {
 
   app.get('/health', async () => ({ status: 'ok', discord: options.isDiscordReady() }));
 
+  // --- 🎙 Voz própria do chat do app: a janelinha (só ela pode usar o microfone) e os sinais entre as pessoas ---
+  if (options.appVoz) {
+    const voz = options.appVoz;
+    const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+    const jsonDe = (raw: unknown): Record<string, unknown> => {
+      try { const v = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw ?? '')) as unknown; return v && typeof v === 'object' ? v as Record<string, unknown> : {}; } catch { return {}; }
+    };
+    const cabecalhos = (reply: FastifyReply) => reply
+      .header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'")
+      .header('Permissions-Policy', 'microphone=(self)')
+      .header('Referrer-Policy', 'no-referrer')
+      .header('X-Content-Type-Options', 'nosniff');
+    app.get('/voz', async (_request, reply) => cabecalhos(reply).type('text/html; charset=utf-8').header('Cache-Control', 'no-store').send(VOZ_HTML));
+    app.get('/voz.js', async (_request, reply) => cabecalhos(reply).type('application/javascript; charset=utf-8').header('Cache-Control', 'public, max-age=300').send(VOZ_JS));
+    app.post('/voz-api/entrar', async (request, reply) => {
+      const r = voz.entrar(jsonDe(request.body).ticket);
+      if (!r.ok) return reply.code(r.erro === 'cheia' ? 409 : 403).send({ erro: r.erro });
+      const nomeSala = r.sala === 'geral' ? '# geral' : `🔒 ${options.appPrivate?.nomeGrupo(Number(r.sala.slice(1))) ?? 'canal privado'}`;
+      return reply.header('Cache-Control', 'no-store').send({ ...r, ok: undefined, nomeSala, ice: ICE });
+    });
+    app.post('/voz-api/sinal', async (request, reply) => {
+      const b = jsonDe(request.body);
+      const r = voz.sinal(b.sessao, b.para, b.tipo, b.dados);
+      return r.ok ? reply.send({ ok: true }) : reply.code(r.erro === 'sessao' ? 404 : 400).send({ erro: r.erro });
+    });
+    app.get('/voz-api/eventos', async (request, reply) => {
+      const r = voz.eventos((request.query as { s?: string }).s);
+      return r.ok ? reply.header('Cache-Control', 'no-store').send({ participantes: r.participantes, sinais: r.sinais }) : reply.code(404).send({ erro: r.erro });
+    });
+    app.post('/voz-api/sair', async (request, reply) => { voz.sair(jsonDe(request.body).sessao); return reply.send({ ok: true }); });
+  }
+
   // --- Página pública do Assistente de Construção (userscript) ---
   const scriptPage = renderScriptPage();
   for (const path of ['/assistente', '/instalar', '/script']) {
@@ -297,7 +332,12 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       const msgs = chat.since(desde);
       return reply.header('Cache-Control', 'no-store').send({ mensagens: options.appFotos ? await options.appFotos.anexar(msgs) : msgs });
     });
-    app.get('/app-chat/voz', async (_request, reply) => {
+    app.get('/app-chat/voz', async (request, reply) => {
+      if (options.appVoz) {
+        // voz própria do app: a sala geral (o jogo abre a janelinha com um ingresso)
+        const r = options.appVoz.resumo('geral');
+        return reply.header('Cache-Control', 'no-store').send({ voz: { canal: 'voz do app', link: `https://${request.host}/voz`, total: r.total, nomes: r.nomes } });
+      }
       let voz: AppChatVoice | null = null;
       try {
         voz = options.appChatVoice ? await options.appChatVoice() : null;
@@ -377,10 +417,23 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
       return reply.header('Cache-Control', 'no-store').send({ membros: await priv.membrosDiscord((request.query as { q?: string }).q) });
     });
+    // 🎙 ingresso de uso único para a janelinha de voz entrar com o nick do jogo
+    app.post('/app-chat/voz/ticket', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      if (!options.appVoz) return reply.code(503).send({ erro: 'desligado' });
+      const b = corpo(request.body);
+      const sala = b?.sala;
+      if (!AppVoz.salaValida(sala)) return reply.code(400).send({ erro: 'sala' });
+      if (sala !== 'geral' && !priv.nomeSeMembro(Number(sala.slice(1)), conta)) return reply.code(404).send({ erro: 'grupo' });
+      return reply.header('Cache-Control', 'no-store').send({ ticket: options.appVoz.ticket(conta.nick, sala) });
+    });
     app.get('/app-chat/grupos', async (request, reply) => {
       const conta = quem(request);
       if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
-      return reply.header('Cache-Control', 'no-store').send({ grupos: await priv.grupos(conta) });
+      const grupos = await priv.grupos(conta);
+      const voz = options.appVoz;
+      return reply.header('Cache-Control', 'no-store').send({ grupos: voz ? grupos.map((g) => ({ ...g, vozApp: voz.resumo(`g${g.id}`) })) : grupos });
     });
     app.post('/app-chat/grupos', async (request, reply) => {
       const conta = quem(request);

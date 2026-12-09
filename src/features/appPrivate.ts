@@ -162,6 +162,14 @@ export class AppPrivate {
     return row ? { discordId: row.discord_id, nick: row.nick } : null;
   }
 
+  nomeGrupo(grupoId: number): string | null { return this.grupo(grupoId)?.nome ?? null; }
+
+  /** Nome do chat privado, se a conta for membro dele (para a voz própria do app). */
+  nomeSeMembro(grupoId: number, conta: Conta): string | null {
+    const g = this.grupo(grupoId);
+    return g && this.membro(grupoId, conta.discordId) ? g.nome : null;
+  }
+
   private membro(grupo: number, discordId: string): boolean {
     return !!this.db.prepare('SELECT 1 FROM app_group_members WHERE group_id = ? AND discord_id = ?').get(grupo, discordId);
   }
