@@ -48,6 +48,8 @@ export interface ServerOptions {
   uploadsDir?: string;
   /** Publica um anúncio geral nos canais escolhidos no painel. */
   announce?: (input: PanelAnnouncement) => Promise<PanelAnnouncementResult[]>;
+  /** 📢 Botão do painel: manda o aviso de atualização no canal de atualizações. */
+  enviarAtualizacao?: (texto: string | null) => Promise<{ ok: true; url: string } | { ok: false; erro: string }>;
   /** Chat do app (Script do VINIPETTER). */
   appChat?: AppChat;
   /** Chat de voz do app: quem está no canal de voz do Discord e o convite para entrar. */
@@ -521,19 +523,19 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     return html(reply, renderSettings({ settings, directory: data, csrf: csrfFor(request), botOnline: options.isDiscordReady(), ...state }), code);
   };
 
-  app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin())));
+  app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin(undefined, settings.get('panel_name')))));
 
   app.post('/admin/login', async (request, reply) => {
     const now = Date.now();
     const entry = loginFails.get(request.ip);
     if (entry && now - entry.first < LOGIN_WINDOW_MS && entry.count >= LOGIN_MAX_FAILS) {
-      return html(reply, renderLogin('Demasiadas tentativas. Tenta novamente daqui a 15 minutos.'), 429);
+      return html(reply, renderLogin('Demasiadas tentativas. Tenta novamente daqui a 15 minutos.', settings.get('panel_name')), 429);
     }
     const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
     if (!safeEqual(sha256(form.get('password') ?? ''), sha256(options.adminPassword))) {
       const fresh = !entry || now - entry.first >= LOGIN_WINDOW_MS;
       loginFails.set(request.ip, fresh ? { count: 1, first: now } : { count: entry.count + 1, first: entry.first });
-      return html(reply, renderLogin('Palavra-passe incorreta.'), 401);
+      return html(reply, renderLogin('Palavra-passe incorreta.', settings.get('panel_name')), 401);
     }
     loginFails.delete(request.ip);
     void reply.header('Set-Cookie', `${COOKIE}=${createSession(options.sessionSecret, now)}; ${cookieAttrs}; Max-Age=${SESSION_MS / 1000}`);
@@ -547,7 +549,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     }
     const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
     if (!safeEqual(form.get('csrf') ?? '', csrfFor(request))) {
-      await html(reply, renderLogin('A sessão expirou. Entra novamente.'), 403);
+      await html(reply, renderLogin('A sessão expirou. Entra novamente.', settings.get('panel_name')), 403);
       return null;
     }
     return form;
@@ -621,6 +623,16 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     // Se algum canal falhar, o rascunho fica só com esses canais marcados (para tentar de novo sem repetir os outros).
     const failed = results.filter((r) => !r.ok).map((r) => r.channelId);
     return showPanel(request, reply, { announce: { results, draft: failed.length ? { ...input, channelIds: failed } : undefined } });
+  });
+
+  app.post('/admin/atualizacao', async (request, reply) => {
+    const form = await guard(request, reply);
+    if (!form) return reply;
+    if (!options.enviarAtualizacao) return showPanel(request, reply, { atualizacao: { ok: false, erro: 'não está disponível neste bot.' } }, 503);
+    const texto = String(form.get('mensagem') ?? '').trim().slice(0, 1000) || null;
+    const r = await options.enviarAtualizacao(texto);
+    await audit.log('Aviso de atualização pelo painel', r.ok ? 'success' : 'warning', [['Resultado', r.ok ? r.url : r.erro]]);
+    return showPanel(request, reply, { atualizacao: r }, r.ok ? 200 : 502);
   });
 
   app.post('/admin/panels/sync', async (request, reply) => {

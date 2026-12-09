@@ -3,7 +3,7 @@ import type { Env } from './env.js';
 
 export const commands = [
   new SlashCommandBuilder()
-    .setName('vincular').setDescription('Ligar o Script do VINIPETTER (chats privados) à sua conta do Discord')
+    .setName('vincular').setDescription('Ligar o čøbřǎ ťööłs (chats privados) à sua conta do Discord')
     .setContexts(InteractionContextType.Guild)
     .addStringOption((o) => o.setName('codigo').setDescription('O código que aparece no 💬 Chat do jogo').setRequired(true).setMinLength(6).setMaxLength(6)),
   new SlashCommandBuilder()
