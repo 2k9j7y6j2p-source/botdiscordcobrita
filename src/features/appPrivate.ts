@@ -46,9 +46,13 @@ export interface PrivateDiscord {
   apagarVoz(canal: string): Promise<void>;
   voz(canal: string): Promise<GrupoVoz | null>;
   avisar(discordId: string, texto: string): Promise<void>;
+  /** Membros do servidor cujo nome combina com a busca (para a pessoa escolher o próprio nome, para a voz). */
+  buscar(q: string): Promise<{ id: string; nome: string }[]>;
+  /** Nome de um membro do servidor, ou null se não está no servidor. */
+  membro(discordId: string): Promise<string | null>;
 }
 
-export type PrivErro = 'token' | 'nick' | 'nome' | 'texto' | 'codigo' | 'grupo' | 'dono' | 'nao_vinculado' | 'ja_membro' | 'cheio' | 'devagar';
+export type PrivErro = 'token' | 'nick' | 'discord' | 'nome' | 'texto' | 'codigo' | 'grupo' | 'dono' | 'nao_vinculado' | 'ja_membro' | 'cheio' | 'devagar';
 
 export const PRIV_LIMITS = { codigoMin: 15, gruposPorPessoa: 20, membros: 30, guardar: 300, porPagina: 60, intervaloMs: 1000 } as const;
 
@@ -62,6 +66,66 @@ export class AppPrivate {
   private pedidos = new Map<string, number[]>();
 
   constructor(private readonly db: Db, private readonly discord: PrivateDiscord | null, private readonly now: () => number = Date.now) {}
+
+  /** Sem código: o app entra com o nick do hotel. A identidade fica "nick:<nick em minúsculas>". */
+  entrar(input: { nick: unknown; token: unknown; ip: string }): { ok: true; conta: Conta } | { ok: false; erro: PrivErro } {
+    const nick = cleanChatText(input.nick, 40);
+    if (!nick) return { ok: false, erro: 'nick' };
+    if (typeof input.token !== 'string' || !TOKEN_RE.test(input.token)) return { ok: false, erro: 'token' };
+    const agora = this.now();
+    const vezes = (this.pedidos.get(input.ip) ?? []).filter((t) => agora - t < 60_000);
+    if (vezes.length >= 10) return { ok: false, erro: 'devagar' };
+    this.pedidos.set(input.ip, [...vezes, agora]);
+    const ident = `nick:${nick.toLowerCase()}`;
+    this.db.prepare('INSERT INTO app_links (token_hash, discord_id, nick, em) VALUES (?, ?, ?, ?) ON CONFLICT(token_hash) DO UPDATE SET discord_id = excluded.discord_id, nick = excluded.nick, em = excluded.em')
+      .run(hashToken(input.token), ident, nick, agora);
+    // o nick (com as maiúsculas mais recentes) também nos chats onde a pessoa já está
+    this.db.prepare('UPDATE app_group_members SET nick = ? WHERE discord_id = ?').run(nick, ident);
+    return { ok: true, conta: { discordId: ident, nick } };
+  }
+
+  /** Conta do Discord usada para a voz: quem vinculou pelo /vincular já é a própria; quem entrou pelo nick escolhe numa lista. */
+  vozId(ident: string): string | null {
+    if (/^\d{15,22}$/.test(ident)) return ident;
+    const row = this.db.prepare('SELECT discord_id FROM app_voice_ids WHERE ident = ?').get(ident) as { discord_id: string } | undefined;
+    return row?.discord_id ?? null;
+  }
+
+  async discordNome(conta: Conta): Promise<string | null> {
+    const id = this.vozId(conta.discordId);
+    if (!id || !this.discord) return null;
+    return this.discord.membro(id).catch(() => null);
+  }
+
+  /** Quem usa o app (para convidar), pela busca no nick. */
+  pessoas(conta: Conta, q: unknown): string[] {
+    const busca = typeof q === 'string' ? q.trim().toLowerCase().replace(/[%_\\]/g, '').slice(0, 40) : '';
+    const rows = this.db.prepare("SELECT nick, MAX(em) AS em FROM app_links WHERE lower(nick) LIKE ? AND discord_id <> ? GROUP BY lower(nick) ORDER BY em DESC LIMIT 20")
+      .all(`%${busca}%`, conta.discordId) as { nick: string }[];
+    return rows.map((r) => r.nick);
+  }
+
+  async membrosDiscord(q: unknown): Promise<{ id: string; nome: string }[]> {
+    const busca = typeof q === 'string' ? q.trim().slice(0, 32) : '';
+    if (!busca || !this.discord) return [];
+    return this.discord.buscar(busca).catch(() => []);
+  }
+
+  /** A pessoa escolhe o próprio nome do Discord: libera os canais de voz dos chats onde ela está. */
+  async definirDiscord(conta: Conta, discordId: unknown): Promise<{ ok: true; nome: string } | { ok: false; erro: PrivErro }> {
+    if (typeof discordId !== 'string' || !/^\d{15,22}$/.test(discordId) || !this.discord) return { ok: false, erro: 'discord' };
+    const nome = await this.discord.membro(discordId).catch(() => null);
+    if (!nome) return { ok: false, erro: 'discord' };
+    const antes = this.vozId(conta.discordId);
+    this.db.prepare('INSERT INTO app_voice_ids (ident, discord_id) VALUES (?, ?) ON CONFLICT(ident) DO UPDATE SET discord_id = excluded.discord_id').run(conta.discordId, discordId);
+    const vozes = this.db.prepare('SELECT g.voz FROM app_groups g JOIN app_group_members m ON m.group_id = g.id WHERE m.discord_id = ? AND g.voz IS NOT NULL')
+      .all(conta.discordId) as { voz: string }[];
+    for (const { voz } of vozes) {
+      if (antes && antes !== discordId) await this.discord.tirar(voz, antes).catch(() => undefined);
+      await this.discord.permitir(voz, discordId).catch(() => undefined);
+    }
+    return { ok: true, nome };
+  }
 
   /** O app pede um código para vincular (vale 15 min). */
   pedirCodigo(input: { nick: unknown; token: unknown; ip: string }): { ok: true; codigo: string; expira: number } | { ok: false; erro: PrivErro } {
@@ -127,7 +191,8 @@ export class AppPrivate {
     if (n >= PRIV_LIMITS.gruposPorPessoa) return { ok: false, erro: 'cheio' };
     const id = Number(this.db.prepare('INSERT INTO app_groups (nome, dono, voz, em) VALUES (?, ?, NULL, ?)').run(nome, conta.discordId, this.now()).lastInsertRowid);
     this.db.prepare('INSERT INTO app_group_members (group_id, discord_id, nick) VALUES (?, ?, ?)').run(id, conta.discordId, conta.nick);
-    const voz = this.discord ? await this.discord.criarVoz(nome, [conta.discordId]).catch(() => null) : null;
+    const eu = this.vozId(conta.discordId);
+    const voz = this.discord ? await this.discord.criarVoz(nome, eu ? [eu] : []).catch(() => null) : null;
     if (voz) this.db.prepare('UPDATE app_groups SET voz = ? WHERE id = ?').run(voz, id);
     return { ok: true, grupo: id };
   }
@@ -144,9 +209,10 @@ export class AppPrivate {
     const n = (this.db.prepare('SELECT COUNT(*) AS n FROM app_group_members WHERE group_id = ?').get(grupoId) as { n: number }).n;
     if (n >= PRIV_LIMITS.membros) return { ok: false, erro: 'cheio' };
     this.db.prepare('INSERT INTO app_group_members (group_id, discord_id, nick) VALUES (?, ?, ?)').run(grupoId, alvo.discord_id, alvo.nick);
-    if (this.discord) {
-      if (g.voz) await this.discord.permitir(g.voz, alvo.discord_id).catch(() => undefined);
-      await this.discord.avisar(alvo.discord_id, `🔒 **${conta.nick}** te colocou no chat privado **${g.nome}** do Script do VINIPETTER. Abra o 💬 Chat no jogo para conversar.`).catch(() => undefined);
+    const alvoVoz = this.vozId(alvo.discord_id);
+    if (this.discord && alvoVoz) {
+      if (g.voz) await this.discord.permitir(g.voz, alvoVoz).catch(() => undefined);
+      await this.discord.avisar(alvoVoz, `🔒 **${conta.nick}** te colocou no chat privado **${g.nome}** do Script do VINIPETTER. Abra o 💬 Chat no jogo para conversar.`).catch(() => undefined);
     }
     return { ok: true, nick: alvo.nick };
   }
@@ -164,7 +230,8 @@ export class AppPrivate {
       return { ok: true, apagado: true };
     }
     this.db.prepare('DELETE FROM app_group_members WHERE group_id = ? AND discord_id = ?').run(grupoId, conta.discordId);
-    if (g.voz && this.discord) await this.discord.tirar(g.voz, conta.discordId).catch(() => undefined);
+    const minhaVoz = this.vozId(conta.discordId);
+    if (g.voz && this.discord && minhaVoz) await this.discord.tirar(g.voz, minhaVoz).catch(() => undefined);
     return { ok: true, apagado: false };
   }
 
@@ -226,6 +293,16 @@ export function privateDiscord(ctx: AppContext): PrivateDiscord {
       return { link: `https://discord.com/channels/${c.guildId}/${c.id}`, total: [...c.members.values()].filter((m) => !m.user.bot).length };
     },
     async avisar(discordId, texto) { await ctx.client.users.send(discordId, { content: texto, allowedMentions: { parse: [] } }); },
+    async buscar(q) {
+      const guild = await getGuild(ctx);
+      const membros = await guild.members.search({ query: q, limit: 10 });
+      return [...membros.values()].filter((m) => !m.user.bot).map((m) => ({ id: m.id, nome: m.displayName === m.user.username ? m.user.username : `${m.displayName} (${m.user.username})` }));
+    },
+    async membro(discordId) {
+      const guild = await getGuild(ctx);
+      const m = await guild.members.fetch(discordId).catch(() => null);
+      return m && !m.user.bot ? m.displayName : null;
+    },
   };
 }
 
