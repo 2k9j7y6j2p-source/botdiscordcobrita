@@ -1,4 +1,4 @@
-import { MessageFlags, escapeMarkdown, type ChatInputCommandInteraction } from 'discord.js';
+import { MessageFlags, escapeMarkdown, type ChatInputCommandInteraction, type Guild } from 'discord.js';
 import { isStaff, type AppContext } from '../context.js';
 import { errorMessage } from '../lib/format.js';
 import { getLink, restoreLink, saveLink } from './habbletLinks.js';
@@ -84,4 +84,47 @@ export async function handleMeuNickCommand(ctx: AppContext, interaction: CachedC
   ]);
   const quem = porStaff ? `<@${userId}> agora é` : 'Agora você é';
   await interaction.editReply({ content: `✅ ${quem} **${escapeMarkdown(nick)}**${nomes ? ` e ganhou ${nomes}` : ''}.${nota}`, allowedMentions: { parse: [] } });
+}
+
+export interface ResultadoNicks { total: number; apelidos: number; cargos: number; semPermissao: number; fora: number }
+
+/**
+ * Repõe o apelido e os cargos do /meunick em todos os membros que já têm um nick guardado.
+ * Corre quando o bot liga (com o /meunick ligado) e pelo /atualizar-nicks.
+ */
+export async function aplicarNicks(ctx: AppContext, guild: Guild): Promise<ResultadoNicks> {
+  const r: ResultadoNicks = { total: 0, apelidos: 0, cargos: 0, semPermissao: 0, fora: 0 };
+  const links = ctx.db.prepare('SELECT discord_id, habblet_name FROM habblet_links').all() as { discord_id: string; habblet_name: string }[];
+  const roleIds = ctx.settings.ids('meunick_role_ids');
+  for (const l of links) {
+    r.total++;
+    const member = await guild.members.fetch(l.discord_id).catch(() => null);
+    if (!member) { r.fora++; continue; }
+    const faltam = roleIds.filter((id) => !member.roles.cache.has(id));
+    if (faltam.length > 0 && await member.roles.add(faltam, '/meunick: repor o cargo').then(() => true, () => false)) r.cargos++;
+    if (member.nickname === l.habblet_name) continue;
+    if (!member.manageable) { r.semPermissao++; continue; }
+    if (await member.setNickname(l.habblet_name, '/meunick: repor o apelido').then(() => true, () => false)) r.apelidos++;
+    else r.semPermissao++;
+  }
+  return r;
+}
+
+/** /atualizar-nicks — a staff põe o apelido e o cargo de toda a gente que já escolheu o nick. */
+export async function handleAtualizarNicks(ctx: AppContext, interaction: CachedCommand): Promise<void> {
+  if (!isStaff(interaction.member, ctx.settings.staffRoles('verification_staff_role_ids'))) {
+    await interaction.reply({ content: 'Só a staff pode usar este comando.', flags: MessageFlags.Ephemeral });
+    return;
+  }
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const r = await aplicarNicks(ctx, interaction.guild);
+  await interaction.editReply(textoNicks(r));
+}
+
+export function textoNicks(r: ResultadoNicks): string {
+  if (r.total === 0) return 'Ninguém escolheu o nick ainda (use /meunick ou /darnick).';
+  const linhas = [`✅ ${r.total} ${r.total === 1 ? 'pessoa conferida' : 'pessoas conferidas'}: ${r.apelidos} ${r.apelidos === 1 ? 'apelido trocado' : 'apelidos trocados'}, ${r.cargos} com cargo novo.`];
+  if (r.semPermissao) linhas.push(`⚠️ ${r.semPermissao} sem trocar o apelido: o cargo delas está acima do cargo do bot (ou é o dono do servidor).`);
+  if (r.fora) linhas.push(`${r.fora} já não ${r.fora === 1 ? 'está' : 'estão'} no servidor.`);
+  return linhas.join('\n');
 }
