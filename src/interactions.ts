@@ -20,6 +20,7 @@ import { handleEvaluateCommand, handlePanelButton, handlePanelModal, handlePanel
 import { handleRoomButton } from './features/roomReader.js';
 import { handleVincularCommand } from './features/appPrivate.js';
 import { handleAtualizarNicks, handleMeuNickCommand } from './features/meuNick.js';
+import { handleAtualizacao } from './features/atualizacao.js';
 
 /** Reputação, preços e avaliação: só respondem onde NOVAS_FERRAMENTAS=true. */
 async function routeNovas(ctx: AppContext, interaction: Interaction<'cached'>): Promise<boolean> {
@@ -82,6 +83,7 @@ async function route(ctx: AppContext, interaction: Interaction<'cached'>): Promi
       case 'meunick':
       case 'darnick': return handleMeuNickCommand(ctx, interaction);
       case 'atualizar-nicks': return handleAtualizarNicks(ctx, interaction);
+      case 'atualizacao': return handleAtualizacao(ctx, interaction);
     }
     return;
   }

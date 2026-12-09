@@ -17,6 +17,11 @@ export const commands = [
     .addUserOption((o) => o.setName('membro').setDescription('Membro').setRequired(true))
     .addStringOption((o) => o.setName('nick').setDescription('Nick dele no Habblet').setRequired(true).setMinLength(2).setMaxLength(32)),
   new SlashCommandBuilder()
+    .setName('atualizacao').setDescription('Postar no canal de atualizações os links para atualizar os scripts (staff)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setContexts(InteractionContextType.Guild)
+    .addStringOption((o) => o.setName('mensagem').setDescription('O que mudou (opcional)').setMaxLength(1000)),
+  new SlashCommandBuilder()
     .setName('atualizar-nicks').setDescription('Pôr o apelido e o cargo em todos que já escolheram o nick (staff)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames)
     .setContexts(InteractionContextType.Guild),
