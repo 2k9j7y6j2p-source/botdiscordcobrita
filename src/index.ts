@@ -1,4 +1,5 @@
 import { aplicarNicks, textoNicks } from './features/meuNick.js';
+import { AppFotos } from './features/appFotos.js';
 import { ChannelType, Client, Events, GatewayIntentBits } from 'discord.js';
 import { AuditLog } from './audit.js';
 import { registerCommands } from './commands.js';
@@ -108,9 +109,22 @@ async function main(): Promise<void> {
 
   const appPrivate = new AppPrivate(db, privateDiscord(ctx));
   ctx.appPrivate = appPrivate;
+  const appFotos = new AppFotos(db, {
+    avatarUrl: async (id) => {
+      const guild = await client.guilds.fetch(env.DISCORD_GUILD_ID).catch(() => null);
+      const member = guild ? await guild.members.fetch(id).catch(() => null) : null;
+      const user = member ? null : await client.users.fetch(id).catch(() => null);
+      const quem = member ?? user;
+      return quem ? quem.displayAvatarURL({ extension: 'png', size: 32, forceStatic: true }) : null;
+    },
+    baixar: async (url) => {
+      const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+    },
+  });
 
   const server = buildServer({
-    db, settings, appChat, appPrivate,
+    db, settings, appChat, appPrivate, appFotos,
     appChatVoice: appChatVoiceReader(ctx),
     audit: ctx.audit,
     adminPassword: env.ADMIN_PASSWORD,

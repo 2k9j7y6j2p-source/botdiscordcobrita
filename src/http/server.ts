@@ -7,6 +7,7 @@ import type { AuditLog } from '../audit.js';
 import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
 import type { AppChat, AppChatVoice } from '../features/appChat.js';
 import type { AppPrivate, PrivErro } from '../features/appPrivate.js';
+import type { AppFotos } from '../features/appFotos.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
@@ -51,6 +52,7 @@ export interface ServerOptions {
   appChatVoice?: () => Promise<AppChatVoice | null>;
   /** Chats privados do app (quem vinculou pelo /vincular). */
   appPrivate?: AppPrivate;
+  appFotos?: AppFotos;
 }
 
 export interface AnnouncementValidation {
@@ -292,7 +294,8 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     const chat = options.appChat;
     app.get('/app-chat/mensagens', async (request, reply) => {
       const desde = Number((request.query as { desde?: string }).desde ?? 0);
-      return reply.header('Cache-Control', 'no-store').send({ mensagens: chat.since(desde) });
+      const msgs = chat.since(desde);
+      return reply.header('Cache-Control', 'no-store').send({ mensagens: options.appFotos ? await options.appFotos.anexar(msgs) : msgs });
     });
     app.get('/app-chat/voz', async (_request, reply) => {
       let voz: AppChatVoice | null = null;
@@ -349,11 +352,13 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       if (!b) return reply.code(400).send({ erro: 'json' });
       const r = priv.entrar({ nick: b.nick, token: request.headers['x-app-token'], ip: request.ip });
       if (!r.ok) return responder(reply, r);
-      return reply.header('Cache-Control', 'no-store').send({ conta: { nick: r.conta.nick, discord: await priv.discordNome(r.conta) } });
+      const foto = options.appFotos ? await options.appFotos.foto(r.conta.nick) : null;
+      return reply.header('Cache-Control', 'no-store').send({ conta: { nick: r.conta.nick, discord: await priv.discordNome(r.conta), ...(foto ? { foto } : {}) } });
     });
     app.get('/app-chat/conta', async (request, reply) => {
       const conta = quem(request);
-      return reply.header('Cache-Control', 'no-store').send({ conta: conta ? { nick: conta.nick, discord: await priv.discordNome(conta) } : null });
+      const foto = conta && options.appFotos ? await options.appFotos.foto(conta.nick) : null;
+      return reply.header('Cache-Control', 'no-store').send({ conta: conta ? { nick: conta.nick, discord: await priv.discordNome(conta), ...(foto ? { foto } : {}) } : null });
     });
     app.post('/app-chat/conta/discord', async (request, reply) => {
       const conta = quem(request);
@@ -400,7 +405,9 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       const conta = quem(request);
       if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
       const desde = Number((request.query as { desde?: string }).desde ?? 0);
-      return responder(reply, priv.mensagens(conta, idDo(request), desde));
+      const r = priv.mensagens(conta, idDo(request), desde);
+      if (r.ok && options.appFotos) return responder(reply, { ok: true, mensagens: await options.appFotos.anexar(r.mensagens) });
+      return responder(reply, r);
     });
     app.post('/app-chat/grupos/:id/enviar', async (request, reply) => {
       const conta = quem(request);
