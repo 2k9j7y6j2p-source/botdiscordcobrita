@@ -19,6 +19,7 @@ import { syncSiteRankings, syncTeamRanking } from './features/rankings.js';
 import { handleMemberJoin } from './features/welcome.js';
 import { buildServer } from './http/server.js';
 import { AppChat, appChatVoiceReader, mirrorAppChat, parseBannedNicks } from './features/appChat.js';
+import { AppPrivate, privateDiscord } from './features/appPrivate.js';
 import type { DirectoryData } from './http/views.js';
 import { handleInteraction } from './interactions.js';
 import { HabbletClient } from './integrations/habblet.js';
@@ -104,8 +105,11 @@ async function main(): Promise<void> {
     onError: (err) => void ctx.audit.error('app-chat', 'Falha ao copiar uma mensagem do chat do app para o Discord', err),
   });
 
+  const appPrivate = new AppPrivate(db, privateDiscord(ctx));
+  ctx.appPrivate = appPrivate;
+
   const server = buildServer({
-    db, settings, appChat,
+    db, settings, appChat, appPrivate,
     appChatVoice: appChatVoiceReader(ctx),
     audit: ctx.audit,
     adminPassword: env.ADMIN_PASSWORD,

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AuditLog } from '../audit.js';
 import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
 import type { AppChat, AppChatVoice } from '../features/appChat.js';
+import type { AppPrivate, PrivErro } from '../features/appPrivate.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
@@ -48,6 +49,8 @@ export interface ServerOptions {
   appChat?: AppChat;
   /** Chat de voz do app: quem está no canal de voz do Discord e o convite para entrar. */
   appChatVoice?: () => Promise<AppChatVoice | null>;
+  /** Chats privados do app (quem vinculou pelo /vincular). */
+  appPrivate?: AppPrivate;
 }
 
 export interface AnnouncementValidation {
@@ -312,6 +315,75 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       if (result.ok) return reply.send({ mensagem: result.mensagem });
       const code = { devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[result.erro];
       return reply.code(code).send({ erro: result.erro });
+    });
+  }
+
+  // --- Chats privados do app: o ajudante manda a chave secreta no cabeçalho x-app-token ---
+  if (options.appPrivate) {
+    const priv = options.appPrivate;
+    const PRIV_CODES: Record<PrivErro, number> = {
+      token: 400, nick: 400, nome: 400, texto: 400, codigo: 400, grupo: 404, dono: 403, nao_vinculado: 404, ja_membro: 409, cheio: 409, devagar: 429,
+    };
+    const corpo = (raw: unknown): Record<string, unknown> | null => {
+      try {
+        const v = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : '') as unknown;
+        return v && typeof v === 'object' ? v as Record<string, unknown> : null;
+      } catch { return null; }
+    };
+    const quem = (request: { headers: Record<string, unknown> }) => priv.conta(request.headers['x-app-token']);
+    const idDo = (request: { params: unknown }) => Number((request.params as { id?: string }).id);
+    type Res = { ok: true } & Record<string, unknown> | { ok: false; erro: PrivErro };
+    const responder = (reply: import('fastify').FastifyReply, r: Res) => {
+      void reply.header('Cache-Control', 'no-store');
+      if (r.ok) { const { ok: _ok, ...resto } = r; return reply.send(resto); }
+      return reply.code(PRIV_CODES[r.erro]).send({ erro: r.erro });
+    };
+
+    app.post('/app-chat/conta/codigo', async (request, reply) => {
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, priv.pedirCodigo({ nick: b.nick, token: request.headers['x-app-token'], ip: request.ip }));
+    });
+    app.get('/app-chat/conta', async (request, reply) => {
+      const conta = quem(request);
+      return reply.header('Cache-Control', 'no-store').send({ conta: conta ? { nick: conta.nick } : null });
+    });
+    app.get('/app-chat/grupos', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      return reply.header('Cache-Control', 'no-store').send({ grupos: await priv.grupos(conta) });
+    });
+    app.post('/app-chat/grupos', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, await priv.criar(conta, b.nome));
+    });
+    app.post('/app-chat/grupos/:id/convidar', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, await priv.convidar(conta, idDo(request), b.nick));
+    });
+    app.post('/app-chat/grupos/:id/sair', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      return responder(reply, await priv.sair(conta, idDo(request)));
+    });
+    app.get('/app-chat/grupos/:id/mensagens', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const desde = Number((request.query as { desde?: string }).desde ?? 0);
+      return responder(reply, priv.mensagens(conta, idDo(request), desde));
+    });
+    app.post('/app-chat/grupos/:id/enviar', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, priv.enviar(conta, idDo(request), b.texto));
     });
   }
 

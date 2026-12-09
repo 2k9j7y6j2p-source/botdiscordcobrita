@@ -56,7 +56,7 @@ function member(id: string, roles: string[] = [], opts: Record<string, unknown> 
 
 describe('comandos', () => {
   it('as definições são válidas para o Discord', () => {
-    expect(commands.map((c) => c.toJSON().name)).toEqual(['anuncio', 'procurar-raro', 'perfil', 'verificacao', 'kickar', 'mutar', 'dar-ponto', 'resetar-ranking']);
+    expect(commands.map((c) => c.toJSON().name)).toEqual(['vincular', 'anuncio', 'procurar-raro', 'perfil', 'verificacao', 'kickar', 'mutar', 'dar-ponto', 'resetar-ranking']);
   });
 });
 
