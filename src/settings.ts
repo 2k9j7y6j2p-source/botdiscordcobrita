@@ -84,6 +84,8 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'app_chat_channel_id', group: 'Chat do app', label: 'Canal do chat do app', help: 'Cada mensagem do chat do app aparece aqui também. Vazio: só no app.', kind: 'channel', default: '' },
   { key: 'app_chat_voice_channel_id', group: 'Chat do app', label: 'Canal de voz do chat do app', help: 'Quem tem o script vê quantas pessoas estão neste canal de voz e entra por um botão no chat. Vazio: sem chat de voz.', kind: 'voice', default: '' },
   { key: 'app_chat_private_category_id', group: 'Chat do app', label: 'Categoria dos canais de voz privados', help: 'Cada chat privado do app ganha um canal de voz aqui, que só os membros do chat veem. O bot precisa de "Gerenciar canais" nesta categoria. Vazio: chats privados sem voz.', kind: 'category', default: '' },
+  { key: 'meunick_enabled', group: 'Chat do app', label: 'Comando /meunick', help: 'Ligado: qualquer membro escreve /meunick e o nick do Habblet; o bot troca o apelido e dá os cargos abaixo. A staff pode fazer o mesmo por outra pessoa com a opção "membro".', kind: 'toggle', default: '' },
+  { key: 'meunick_role_ids', group: 'Chat do app', label: 'Cargos dados pelo /meunick', help: 'Por exemplo, Membro. O cargo do bot precisa estar acima destes. Vazio: só troca o apelido.', kind: 'roles', default: '' },
   { key: 'app_chat_banned_nicks', group: 'Chat do app', label: 'Nicks bloqueados', help: 'Um nick do Habblet por linha. Quem estiver aqui não consegue mandar mensagens no chat do app.', kind: 'textarea', default: '', max: 4000 },
 
   { key: 'embed_color', group: 'Aparência', label: 'Cor dos embeds', kind: 'color', default: '#C9A227' },
