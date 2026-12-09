@@ -20,6 +20,7 @@ function member(id: string, opts: { admin?: boolean; manageable?: boolean } = {}
 function command(actor: any, options: { nick: string; membro?: any }, others: any[] = []) {
   const all = new Map([actor, ...others].map((m) => [m.id, m]));
   return {
+    commandName: options.membro ? 'darnick' : 'meunick',
     member: actor,
     user: { ...actor.user, toString: () => `<@${actor.id}>` },
     guild: { ownerId: 'dono', roles: { cache: new Map([['r1', { name: 'Membro' }]]) }, members: { fetch: vi.fn(async (id: string) => { const m = all.get(id); if (!m) throw new Error('x'); return m; }) } },
@@ -71,7 +72,7 @@ describe('/meunick', () => {
     expect(outro.roles.add).not.toHaveBeenCalled();
   });
 
-  it('quem não é staff não escolhe o nick de outra pessoa', async () => {
+  it('quem não é staff não usa o /darnick', async () => {
     const { ctx } = ligado();
     const alvo = member('b');
     const i = command(member('a'), { nick: 'Amiga', membro: alvo }, [alvo]);
@@ -80,18 +81,26 @@ describe('/meunick', () => {
     expect(alvo.setNickname).not.toHaveBeenCalled();
   });
 
-  it('a staff promove outra pessoa', async () => {
+  it('a staff dá o nick a outra pessoa com /darnick', async () => {
     const { ctx, db } = ligado();
     const alvo = member('b');
     const i = command(member('adm', { admin: true }), { nick: 'Amiga', membro: alvo }, [alvo]);
     await handleMeuNickCommand(ctx, i);
-    expect(alvo.setNickname).toHaveBeenCalledWith('Amiga', '/meunick por adm#0');
-    expect(alvo.roles.add).toHaveBeenCalledWith(['r1'], '/meunick por adm#0');
+    expect(alvo.setNickname).toHaveBeenCalledWith('Amiga', '/darnick por adm#0');
+    expect(alvo.roles.add).toHaveBeenCalledWith(['r1'], '/darnick por adm#0');
     expect(getLink(db, 'b')?.method).toBe('manual');
     // depois disso o próprio membro não troca sozinho para outro nick
     const i2 = command(alvo, { nick: 'Outra' });
     await handleMeuNickCommand(ctx, i2);
     expect(texto(i2)).toContain('confirmado pela staff');
+  });
+
+  it('/darnick funciona mesmo com o /meunick desligado', async () => {
+    const { ctx } = fakeContext();
+    const alvo = member('b');
+    const i = command(member('adm', { admin: true }), { nick: 'Amiga', membro: alvo }, [alvo]);
+    await handleMeuNickCommand(ctx, i);
+    expect(alvo.setNickname).toHaveBeenCalledWith('Amiga', '/darnick por adm#0');
   });
 
   it('se o cargo falhar, desfaz o nick guardado', async () => {

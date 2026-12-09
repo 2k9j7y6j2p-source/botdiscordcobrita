@@ -79,7 +79,8 @@ async function route(ctx: AppContext, interaction: Interaction<'cached'>): Promi
       case 'dar-ponto': return handleGivePoints(ctx, interaction);
       case 'resetar-ranking': return handleResetRanking(ctx, interaction);
       case 'vincular': return handleVincularCommand(ctx, interaction);
-      case 'meunick': return handleMeuNickCommand(ctx, interaction);
+      case 'meunick':
+      case 'darnick': return handleMeuNickCommand(ctx, interaction);
     }
     return;
   }
