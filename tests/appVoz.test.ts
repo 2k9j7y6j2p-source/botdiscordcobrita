@@ -84,3 +84,17 @@ describe('voz própria do app (rotas)', () => {
   });
 });
 
+import { LINKS_SCRIPTS, mensagemAtualizacao, versaoDe } from '../src/features/atualizacao.js';
+import { fakeContext } from './helpers.js';
+
+describe('/atualizacao', () => {
+  it('lê a versão do cabeçalho e monta a mensagem com os dois botões', async () => {
+    const buscar = (async () => new Response('// ==UserScript==\n// @version      3.0.68\n')) as unknown as typeof fetch;
+    expect(await versaoDe(LINKS_SCRIPTS.script, buscar)).toBe('3.0.68');
+    const { ctx } = fakeContext();
+    const m = mensagemAtualizacao(ctx, { script: '3.0.68', ajudante: '1.5.0' }, null);
+    const j = m.embeds[0]!.toJSON();
+    expect(j.fields?.map((f) => f.value)).toEqual(['versão **3.0.68**', 'versão **1.5.0**']);
+    expect(m.components[0]!.toJSON().components.map((c) => (c as { url?: string }).url)).toEqual([LINKS_SCRIPTS.script, LINKS_SCRIPTS.ajudante]);
+  });
+});
