@@ -1,5 +1,6 @@
 import { aplicarNicks, textoNicks } from './features/meuNick.js';
 import { AppFotos } from './features/appFotos.js';
+import { AppVoz } from './features/appVoz.js';
 import { ChannelType, Client, Events, GatewayIntentBits } from 'discord.js';
 import { AuditLog } from './audit.js';
 import { registerCommands } from './commands.js';
@@ -124,7 +125,7 @@ async function main(): Promise<void> {
   });
 
   const server = buildServer({
-    db, settings, appChat, appPrivate, appFotos,
+    db, settings, appChat, appPrivate, appFotos, appVoz: new AppVoz(),
     appChatVoice: appChatVoiceReader(ctx),
     audit: ctx.audit,
     adminPassword: env.ADMIN_PASSWORD,
