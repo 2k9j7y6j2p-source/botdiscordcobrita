@@ -1,7 +1,7 @@
-DISPLAY_NAME=Bot Imperio Habblet
-DESCRIPTION=Bot oficial do servidor Imperio Habblet no Discord
+DISPLAY_NAME=Chat Privado Habblet
+DESCRIPTION=Bot do chat privado do Script do VINIPETTER
 LANGUAGE=node
 CUSTOM_COMMAND=npm run build && node dist/index.js
 MEMORY=768
 VERSION=24.15.0
-SUBDOMAIN=cobritabot
+SUBDOMAIN=chatdoscrip
