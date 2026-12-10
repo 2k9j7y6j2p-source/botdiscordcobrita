@@ -665,9 +665,16 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     if (!form) return reply;
     if (!options.enviarAtualizacao) return showPanel(request, reply, { atualizacao: { ok: false, erro: 'não está disponível neste bot.' } }, 503);
     const texto = String(form.get('mensagem') ?? '').trim().slice(0, 1000) || null;
-    const r = await options.enviarAtualizacao(texto);
-    await audit.log('Aviso de atualização pelo painel', r.ok ? 'success' : 'warning', [['Resultado', r.ok ? r.url : r.erro]]);
-    return showPanel(request, reply, { atualizacao: r }, r.ok ? 200 : 502);
+    let r: { ok: true; url: string } | { ok: false; erro: string };
+    try {
+      r = await options.enviarAtualizacao(texto);
+    } catch (err) {
+      r = { ok: false, erro: err instanceof Error ? err.message : String(err) };
+    }
+    console.info(`[painel] aviso de atualização: ${r.ok ? r.url : `erro: ${r.erro}`}`);
+    await audit.log('Aviso de atualização pelo painel', r.ok ? 'success' : 'warning', [['Resultado', r.ok ? r.url : r.erro]]).catch(() => undefined);
+    // sempre 200: um código de erro faz o ShardCloud trocar a página pela dele e esconde o motivo
+    return showPanel(request, reply, { atualizacao: r });
   });
 
   app.post('/admin/panels/sync', async (request, reply) => {

@@ -21,6 +21,7 @@ function setup() {
   const audit = { log: vi.fn(async () => undefined), error: vi.fn(async () => undefined) };
   const onSiteEvent = vi.fn(async () => undefined);
   const onSettingsChanged = vi.fn(async () => undefined);
+  const enviarAtualizacao = vi.fn(async (_texto: string | null): Promise<{ ok: true; url: string } | { ok: false; erro: string }> => ({ ok: true, url: 'https://discord.com/channels/1/2/3' }));
   const announce = vi.fn(async (input: { channelIds: string[] }) => input.channelIds.map((channelId) => ({ channelId, ok: true, url: `https://discord.com/channels/g/${channelId}/1` })));
   const app = buildServer({
     db, settings, audit,
@@ -30,8 +31,9 @@ function setup() {
     directory: { load: async () => directoryData },
     uploadsDir: mkdtempSync(join(tmpdir(), 'painel-uploads-')),
     announce,
+    enviarAtualizacao,
   });
-  return { app, db, settings, audit, onSiteEvent, onSettingsChanged, announce };
+  return { app, db, settings, audit, onSiteEvent, onSettingsChanged, announce, enviarAtualizacao };
 }
 
 let t: ReturnType<typeof setup>;
@@ -322,5 +324,25 @@ describe('página do Assistente de Construção', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+
+describe('painel: botão 📢 Enviar aviso de atualização', () => {
+  it('manda com a mensagem (com emoji) e mostra o link; erro e exceção aparecem no painel sem página de erro', async () => {
+    const { cookie, csrf } = await login();
+    let res = await post('/admin/atualizacao', form({ csrf, mensagem: '📷 Imagens no chat čøbřǎ ťööłs' }), cookie);
+    expect(res.statusCode).toBe(200);
+    expect(t.enviarAtualizacao).toHaveBeenCalledWith('📷 Imagens no chat čøbřǎ ťööłs');
+    expect(res.body).toContain('Aviso de atualização enviado no Discord');
+    t.enviarAtualizacao.mockResolvedValueOnce({ ok: false, erro: 'sem canal' });
+    res = await post('/admin/atualizacao', form({ csrf, mensagem: '' }), cookie);
+    expect(res.statusCode).toBe(200);
+    expect(t.enviarAtualizacao).toHaveBeenLastCalledWith(null);
+    expect(res.body).toContain('não foi enviado: sem canal');
+    t.enviarAtualizacao.mockRejectedValueOnce(new Error('caiu'));
+    res = await post('/admin/atualizacao', form({ csrf }), cookie);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('não foi enviado: caiu');
   });
 });
