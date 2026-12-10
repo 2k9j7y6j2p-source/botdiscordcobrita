@@ -9,6 +9,7 @@ import type { AppChat, AppChatVoice } from '../features/appChat.js';
 import type { AppPrivate, PrivErro } from '../features/appPrivate.js';
 import type { AppFotos } from '../features/appFotos.js';
 import { AppVoz } from '../features/appVoz.js';
+import { marcaImagem, type AppImagens } from '../features/appImagens.js';
 import { VOZ_HTML, VOZ_JS } from './vozPage.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
@@ -58,6 +59,7 @@ export interface ServerOptions {
   appPrivate?: AppPrivate;
   appFotos?: AppFotos;
   appVoz?: AppVoz;
+  appImagens?: AppImagens;
 }
 
 export interface AnnouncementValidation {
@@ -418,6 +420,39 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       const conta = quem(request);
       if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
       return reply.header('Cache-Control', 'no-store').send({ membros: await priv.membrosDiscord((request.query as { q?: string }).q) });
+    });
+    // 📷 imagens no chat: guarda a imagem e manda no chat a marca [img:id]
+    app.post('/app-chat/imagem', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const imgs = options.appImagens;
+      if (!imgs) return reply.code(503).send({ erro: 'desligado' });
+      const b = corpo(request.body);
+      const sala = b?.sala;
+      if (!b || !AppVoz.salaValida(sala)) return reply.code(400).send({ erro: 'sala' });
+      if (sala !== 'geral' && !priv.nomeSeMembro(Number(sala.slice(1)), conta)) return reply.code(404).send({ erro: 'grupo' });
+      const g = imgs.guardar({ sala, nick: conta.nick, tipo: b.tipo, dados: b.dados });
+      if (!g.ok) return reply.code(g.erro === 'devagar' ? 429 : 400).send({ erro: g.erro });
+      if (sala === 'geral') {
+        const chat = options.appChat;
+        const r = chat ? chat.send({ nick: conta.nick, texto: marcaImagem(g.id), ip: request.ip }) : null;
+        if (!r || !r.ok) {
+          imgs.apagar(g.id);
+          const erro = r && !r.ok ? r.erro : 'desligado';
+          return reply.code({ devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[erro]).send({ erro });
+        }
+        return reply.header('Cache-Control', 'no-store').send({ mensagem: r.mensagem });
+      }
+      const r = priv.enviar(conta, Number(sala.slice(1)), marcaImagem(g.id));
+      if (!r.ok) imgs.apagar(g.id);
+      return responder(reply, r);
+    });
+    app.get('/app-chat/imagem/:img', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const img = options.appImagens?.ler((request.params as { img?: string }).img);
+      if (!img || (img.sala !== 'geral' && !priv.nomeSeMembro(Number(img.sala.slice(1)), conta))) return reply.code(404).send({ erro: 'imagem' });
+      return reply.header('Cache-Control', 'private, max-age=86400').send({ tipo: img.tipo, dados: img.dados });
     });
     // 🎙 ingresso de uso único para a janelinha de voz entrar com o nick do jogo
     app.post('/app-chat/voz/ticket', async (request, reply) => {
