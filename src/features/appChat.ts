@@ -44,6 +44,8 @@ export function parseBannedNicks(raw: string): string[] {
   return raw.split(/[\n,]/).map((nick) => nick.trim().toLowerCase()).filter(Boolean);
 }
 
+/** Conteúdo rico é entregue somente a contas do app, sem espelhar no Discord. */
+export const hasChatMedia = (text: string): boolean => /(?:https?:\/\/|www\.|\[img:[0-9a-f]{16}\])/i.test(text);
 export interface AppChatOptions {
   enabled: () => boolean;
   bannedNicks: () => string[];
@@ -92,13 +94,19 @@ export class AppChat {
     const id = Number(this.db.prepare('INSERT INTO app_chat (nick, texto, em) VALUES (?, ?, ?)').run(nick, texto, now).lastInsertRowid);
     this.db.prepare('DELETE FROM app_chat WHERE id <= ?').run(id - APP_CHAT_LIMITS.guardar);
     const mensagem: AppChatMessage = { id, nick, texto, em: now };
-    if (this.options.mirror) void this.options.mirror(mensagem).catch((err: unknown) => this.options.onError?.(err));
+    if (this.options.mirror && !hasChatMedia(texto)) void this.options.mirror(mensagem).catch((err: unknown) => this.options.onError?.(err));
     return { ok: true, mensagem };
   }
 
   /** Mensagens depois de `desde` (da mais antiga para a mais nova). Sem `desde`: as últimas. */
-  since(desde: number): AppChatMessage[] {
+  since(desde: number, includeMedia = true): AppChatMessage[] {
     const limit = APP_CHAT_LIMITS.porPagina;
+    if (!includeMedia) {
+      // Filtra antes de paginar; uma sequência de mídias não bloqueia a próxima mensagem pública.
+      const rows = this.db.prepare('SELECT id, nick, texto, em FROM app_chat ORDER BY id DESC LIMIT ?').all(APP_CHAT_LIMITS.guardar) as unknown as AppChatMessage[];
+      const visible = rows.reverse().filter(m => !hasChatMedia(m.texto));
+      return Number.isInteger(desde) && desde > 0 ? visible.filter(m => m.id > desde).slice(0, limit) : visible.slice(-limit);
+    }
     if (!Number.isInteger(desde) || desde <= 0) {
       const rows = this.db.prepare('SELECT id, nick, texto, em FROM app_chat ORDER BY id DESC LIMIT ?').all(limit) as unknown as AppChatMessage[];
       return rows.reverse();

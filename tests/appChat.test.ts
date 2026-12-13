@@ -45,6 +45,18 @@ describe('chat do app: mandar e ler', () => {
     expect(t.chat.since(first).map((m) => m.nick)).toEqual(['Martinha']);
   });
 
+  it('não espelha links e fotos e omite mídias da leitura sem conta', async () => {
+    const t = setup();
+    t.chat.send({ nick: 'Cobra', texto: 'https://example.com/a', ip: 'a' });
+    t.tick(2000);
+    t.chat.send({ nick: 'Cobra', texto: '📷 imagem [img:1234567890abcdef]', ip: 'a' });
+    t.tick(2000);
+    t.chat.send({ nick: 'Cobra', texto: 'oi', ip: 'a' });
+    await Promise.resolve();
+    expect(t.chat.since(0)).toHaveLength(3);
+    expect(t.chat.since(0, false).map(m => m.texto)).toEqual(['oi']);
+    expect(t.mirrored.map(m => m.texto)).toEqual(['oi']);
+  });
   it('recusa nick ou texto vazios, chat desligado e nick bloqueado (sem diferença de maiúsculas)', () => {
     expect(setup().chat.send({ nick: '', texto: 'oi', ip: 'x' })).toEqual({ ok: false, erro: 'nick' });
     expect(setup().chat.send({ nick: 'Cobra', texto: ' ', ip: 'x' })).toEqual({ ok: false, erro: 'texto' });

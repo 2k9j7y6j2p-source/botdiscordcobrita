@@ -5,7 +5,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { z } from 'zod';
 import type { AuditLog } from '../audit.js';
 import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
-import type { AppChat, AppChatVoice } from '../features/appChat.js';
+import { cleanChatText, hasChatMedia, type AppChat, type AppChatVoice } from '../features/appChat.js';
 import type { AppPrivate, PrivErro } from '../features/appPrivate.js';
 import type { AppFotos } from '../features/appFotos.js';
 import { AppVoz } from '../features/appVoz.js';
@@ -333,7 +333,8 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     const chat = options.appChat;
     app.get('/app-chat/mensagens', async (request, reply) => {
       const desde = Number((request.query as { desde?: string }).desde ?? 0);
-      const msgs = chat.since(desde);
+      const conta = options.appPrivate?.conta(request.headers['x-app-token']);
+      const msgs = chat.since(desde, !!conta);
       return reply.header('Cache-Control', 'no-store').send({ mensagens: options.appFotos ? await options.appFotos.anexar(msgs) : msgs });
     });
     app.get('/app-chat/voz', async (request, reply) => {
@@ -358,6 +359,8 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       } catch {
         return reply.code(400).send({ erro: 'json' });
       }
+      const texto = cleanChatText(body?.texto, 250);
+      if (texto && hasChatMedia(texto)) return reply.code(403).send({ erro: 'midia_privada' });
       const result = chat.send({ nick: body?.nick, texto: body?.texto, ip: request.ip });
       if (result.ok) return reply.send({ mensagem: result.mensagem });
       const code = { devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[result.erro];
@@ -421,6 +424,21 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
       return reply.header('Cache-Control', 'no-store').send({ membros: await priv.membrosDiscord((request.query as { q?: string }).q) });
     });
+    // Mídia geral é exclusiva às contas cadastradas no app. O endpoint legado não aceita links.
+    app.get('/app-chat/midia/status', async (request, reply) => {
+      if (!quem(request)) return reply.code(401).header('Cache-Control', 'no-store').send({ erro: 'nao_vinculado' });
+      return reply.header('Cache-Control', 'no-store').send({ midiaPrivada: 1 });
+    });
+    app.post('/app-chat/midia/link', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const texto = cleanChatText(corpo(request.body)?.texto, 250);
+      if (!texto || !hasChatMedia(texto) || /\[img:/i.test(texto)) return reply.code(400).send({ erro: 'texto' });
+      const r = options.appChat?.send({ nick: conta.nick, texto, ip: request.ip });
+      if (!r) return reply.code(503).send({ erro: 'desligado' });
+      if (!r.ok) return reply.code({ devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[r.erro]).send({ erro: r.erro });
+      return reply.header('Cache-Control', 'no-store').send({ mensagem: r.mensagem });
+    });
     // 📷 imagens no chat: guarda a imagem e manda no chat a marca [img:id]
     app.post('/app-chat/imagem', async (request, reply) => {
       const conta = quem(request);
@@ -452,7 +470,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
       const img = options.appImagens?.ler((request.params as { img?: string }).img);
       if (!img || (img.sala !== 'geral' && !priv.nomeSeMembro(Number(img.sala.slice(1)), conta))) return reply.code(404).send({ erro: 'imagem' });
-      return reply.header('Cache-Control', 'private, max-age=86400').send({ tipo: img.tipo, dados: img.dados });
+      return reply.header('Cache-Control', 'no-store').send({ tipo: img.tipo, dados: img.dados });
     });
     // 🎙 ingresso de uso único para a janelinha de voz entrar com o nick do jogo
     app.post('/app-chat/voz/ticket', async (request, reply) => {

@@ -53,6 +53,12 @@ describe('imagens do chat (rotas)', () => {
     const texto = r.json().mensagem.texto as string;
     expect(texto).toMatch(/^📷 imagem \[img:[0-9a-f]{16}\]$/);
     expect(chat.since(0).map((m) => m.texto)).toEqual([texto]);
+    expect((await app.inject({ url: '/app-chat/mensagens' })).json().mensagens).toEqual([]);
+    expect((await app.inject({ url: '/app-chat/mensagens', headers: { 'x-app-token': B } })).json().mensagens[0].texto).toBe(texto);
+    expect((await app.inject({ url: '/app-chat/midia/status' })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/app-chat/midia/status', headers: { 'x-app-token': B } })).json()).toEqual({ midiaPrivada: 1 });
+    expect((await app.inject({ method: 'POST', url: '/app-chat/enviar', headers: json, payload: { nick: 'Cobra', texto: 'https://example.com/' } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: '/app-chat/midia/link', headers: json, payload: { texto: 'https://example.com/' } })).statusCode).toBe(401);
     const idGeral = /\[img:([0-9a-f]{16})\]/.exec(texto)![1];
     r = await app.inject({ method: 'GET', url: `/app-chat/imagem/${idGeral}`, headers: { 'x-app-token': B } });
     expect(r.json()).toEqual({ tipo: 'image/png', dados: PNG });
