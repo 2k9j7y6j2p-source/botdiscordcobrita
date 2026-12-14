@@ -5,6 +5,12 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { z } from 'zod';
 import type { AuditLog } from '../audit.js';
 import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
+import { cleanChatText, hasChatMedia, type AppChat, type AppChatVoice } from '../features/appChat.js';
+import type { AppPrivate, PrivErro } from '../features/appPrivate.js';
+import type { AppFotos } from '../features/appFotos.js';
+import { AppVoz } from '../features/appVoz.js';
+import { marcaImagem, type AppImagens } from '../features/appImagens.js';
+import { VOZ_HTML, VOZ_JS } from './vozPage.js';
 import type { Db } from '../db.js';
 import { safeUrl } from '../lib/format.js';
 import { safeEqual, verifySignature } from '../lib/signature.js';
@@ -45,6 +51,17 @@ export interface ServerOptions {
   uploadsDir?: string;
   /** Publica um anúncio geral nos canais escolhidos no painel. */
   announce?: (input: PanelAnnouncement) => Promise<PanelAnnouncementResult[]>;
+  /** 📢 Botão do painel: manda o aviso de atualização no canal de atualizações. */
+  enviarAtualizacao?: (texto: string | null) => Promise<{ ok: true; url: string } | { ok: false; erro: string }>;
+  /** Chat do app (Script do VINIPETTER). */
+  appChat?: AppChat;
+  /** Chat de voz do app: quem está no canal de voz do Discord e o convite para entrar. */
+  appChatVoice?: () => Promise<AppChatVoice | null>;
+  /** Chats privados do app (quem vinculou pelo /vincular). */
+  appPrivate?: AppPrivate;
+  appFotos?: AppFotos;
+  appVoz?: AppVoz;
+  appImagens?: AppImagens;
 }
 
 export interface AnnouncementValidation {
@@ -149,6 +166,7 @@ export function validateSettings(form: URLSearchParams, directory: DirectoryData
   const errors: Record<string, string> = {};
   const textChannels = new Set(directory.channels.filter((c) => c.type === 'text').map((c) => c.id));
   const categories = new Set(directory.channels.filter((c) => c.type === 'category').map((c) => c.id));
+  const voiceChannels = new Set(directory.channels.filter((c) => c.type === 'voice').map((c) => c.id));
   const roles = new Set(directory.roles.map((r) => r.id));
 
   for (const def of SETTINGS) {
@@ -160,6 +178,10 @@ export function validateSettings(form: URLSearchParams, directory: DirectoryData
         break;
       case 'category':
         if (raw && !categories.has(raw)) errors[def.key] = 'Categoria inválida.';
+        values[def.key] = raw;
+        break;
+      case 'voice':
+        if (raw && !voiceChannels.has(raw)) errors[def.key] = 'Canal de voz inválido.';
         values[def.key] = raw;
         break;
       case 'role':
@@ -238,6 +260,38 @@ export function buildServer(options: ServerOptions): FastifyInstance {
 
   app.get('/health', async () => ({ status: 'ok', discord: options.isDiscordReady() }));
 
+  // --- 🎙 Voz própria do chat do app: a janelinha (só ela pode usar o microfone) e os sinais entre as pessoas ---
+  if (options.appVoz) {
+    const voz = options.appVoz;
+    const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+    const jsonDe = (raw: unknown): Record<string, unknown> => {
+      try { const v = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw ?? '')) as unknown; return v && typeof v === 'object' ? v as Record<string, unknown> : {}; } catch { return {}; }
+    };
+    const cabecalhos = (reply: FastifyReply) => reply
+      .header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'")
+      .header('Permissions-Policy', 'microphone=(self)')
+      .header('Referrer-Policy', 'no-referrer')
+      .header('X-Content-Type-Options', 'nosniff');
+    app.get('/voz', async (_request, reply) => cabecalhos(reply).type('text/html; charset=utf-8').header('Cache-Control', 'no-store').send(VOZ_HTML));
+    app.get('/voz.js', async (_request, reply) => cabecalhos(reply).type('application/javascript; charset=utf-8').header('Cache-Control', 'public, max-age=300').send(VOZ_JS));
+    app.post('/voz-api/entrar', async (request, reply) => {
+      const r = voz.entrar(jsonDe(request.body).ticket);
+      if (!r.ok) return reply.code(r.erro === 'cheia' ? 409 : 403).send({ erro: r.erro });
+      const nomeSala = r.sala === 'geral' ? '# geral' : `🔒 ${options.appPrivate?.nomeGrupo(Number(r.sala.slice(1))) ?? 'canal privado'}`;
+      return reply.header('Cache-Control', 'no-store').send({ ...r, ok: undefined, nomeSala, ice: ICE });
+    });
+    app.post('/voz-api/sinal', async (request, reply) => {
+      const b = jsonDe(request.body);
+      const r = voz.sinal(b.sessao, b.para, b.tipo, b.dados);
+      return r.ok ? reply.send({ ok: true }) : reply.code(r.erro === 'sessao' ? 404 : 400).send({ erro: r.erro });
+    });
+    app.get('/voz-api/eventos', async (request, reply) => {
+      const r = voz.eventos((request.query as { s?: string }).s);
+      return r.ok ? reply.header('Cache-Control', 'no-store').send({ participantes: r.participantes, sinais: r.sinais }) : reply.code(404).send({ erro: r.erro });
+    });
+    app.post('/voz-api/sair', async (request, reply) => { voz.sair(jsonDe(request.body).sessao); return reply.send({ ok: true }); });
+  }
+
   // --- Página pública do Assistente de Construção (userscript) ---
   const scriptPage = renderScriptPage();
   for (const path of ['/assistente', '/instalar', '/script']) {
@@ -275,6 +329,205 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   });
   app.get('/admin/painel.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(PANEL_SCRIPT));
   app.get('/admin/tema.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(THEME_SCRIPT));
+
+  // --- Chat do app (Script do VINIPETTER) ---
+  // Quem chama é o ajudante do chat no Tampermonkey (GM_xmlhttpRequest), por isso não precisa de CORS.
+  if (options.appChat) {
+    const chat = options.appChat;
+    app.get('/app-chat/mensagens', async (request, reply) => {
+      const desde = Number((request.query as { desde?: string }).desde ?? 0);
+      const conta = options.appPrivate?.conta(request.headers['x-app-token']);
+      const msgs = chat.since(desde, !!conta);
+      return reply.header('Cache-Control', 'no-store').send({ mensagens: options.appFotos ? await options.appFotos.anexar(msgs) : msgs });
+    });
+    app.get('/app-chat/voz', async (request, reply) => {
+      if (options.appVoz) {
+        // voz própria do app: a sala geral (o jogo abre a janelinha com um ingresso)
+        const r = options.appVoz.resumo('geral');
+        return reply.header('Cache-Control', 'no-store').send({ voz: { canal: 'voz do app', link: `https://${request.host}/voz`, total: r.total, nomes: r.nomes } });
+      }
+      let voz: AppChatVoice | null = null;
+      try {
+        voz = options.appChatVoice ? await options.appChatVoice() : null;
+      } catch (err) {
+        await audit.error('app-chat-voz', 'Falha ao ler o canal de voz do chat do app', err);
+      }
+      return reply.header('Cache-Control', 'no-store').send({ voz });
+    });
+    app.post('/app-chat/enviar', async (request, reply) => {
+      let body: { nick?: unknown; texto?: unknown } = {};
+      try {
+        const raw = request.body;
+        body = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : '') as typeof body;
+      } catch {
+        return reply.code(400).send({ erro: 'json' });
+      }
+      const texto = cleanChatText(body?.texto, 250);
+      if (texto && hasChatMedia(texto)) return reply.code(403).send({ erro: 'midia_privada' });
+      const result = chat.send({ nick: body?.nick, texto: body?.texto, ip: request.ip });
+      if (result.ok) return reply.send({ mensagem: result.mensagem });
+      const code = { devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[result.erro];
+      return reply.code(code).send({ erro: result.erro });
+    });
+  }
+
+  // --- Chats privados do app: o ajudante manda a chave secreta no cabeçalho x-app-token ---
+  if (options.appPrivate) {
+    const priv = options.appPrivate;
+    const PRIV_CODES: Record<PrivErro, number> = {
+      token: 400, nick: 400, discord: 400, nome: 400, texto: 400, codigo: 400, grupo: 404, dono: 403, nao_vinculado: 404, ja_membro: 409, cheio: 409, devagar: 429,
+    };
+    const corpo = (raw: unknown): Record<string, unknown> | null => {
+      try {
+        const v = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : '') as unknown;
+        return v && typeof v === 'object' ? v as Record<string, unknown> : null;
+      } catch { return null; }
+    };
+    const quem = (request: { headers: Record<string, unknown> }) => priv.conta(request.headers['x-app-token']);
+    const idDo = (request: { params: unknown }) => Number((request.params as { id?: string }).id);
+    type Res = { ok: true } & Record<string, unknown> | { ok: false; erro: PrivErro };
+    const responder = (reply: import('fastify').FastifyReply, r: Res) => {
+      void reply.header('Cache-Control', 'no-store');
+      if (r.ok) { const { ok: _ok, ...resto } = r; return reply.send(resto); }
+      return reply.code(PRIV_CODES[r.erro]).send({ erro: r.erro });
+    };
+
+    app.post('/app-chat/conta/codigo', async (request, reply) => {
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, priv.pedirCodigo({ nick: b.nick, token: request.headers['x-app-token'], ip: request.ip }));
+    });
+    app.post('/app-chat/conta/entrar', async (request, reply) => {
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      const r = priv.entrar({ nick: b.nick, token: request.headers['x-app-token'], ip: request.ip });
+      if (!r.ok) return responder(reply, r);
+      const foto = options.appFotos ? await options.appFotos.foto(r.conta.nick) : null;
+      return reply.header('Cache-Control', 'no-store').send({ conta: { nick: r.conta.nick, discord: await priv.discordNome(r.conta), ...(foto ? { foto } : {}) } });
+    });
+    app.get('/app-chat/conta', async (request, reply) => {
+      const conta = quem(request);
+      const foto = conta && options.appFotos ? await options.appFotos.foto(conta.nick) : null;
+      return reply.header('Cache-Control', 'no-store').send({ conta: conta ? { nick: conta.nick, discord: await priv.discordNome(conta), ...(foto ? { foto } : {}) } : null });
+    });
+    app.post('/app-chat/conta/discord', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, await priv.definirDiscord(conta, b.discordId));
+    });
+    app.get('/app-chat/pessoas', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      return reply.header('Cache-Control', 'no-store').send({ pessoas: priv.pessoas(conta, (request.query as { q?: string }).q) });
+    });
+    app.get('/app-chat/discord/membros', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      return reply.header('Cache-Control', 'no-store').send({ membros: await priv.membrosDiscord((request.query as { q?: string }).q) });
+    });
+    // Mídia geral é exclusiva às contas cadastradas no app. O endpoint legado não aceita links.
+    app.get('/app-chat/midia/status', async (request, reply) => {
+      if (!quem(request)) return reply.code(401).header('Cache-Control', 'no-store').send({ erro: 'nao_vinculado' });
+      return reply.header('Cache-Control', 'no-store').send({ midiaPrivada: 1 });
+    });
+    app.post('/app-chat/midia/link', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const texto = cleanChatText(corpo(request.body)?.texto, 250);
+      if (!texto || !hasChatMedia(texto) || /\[img:/i.test(texto)) return reply.code(400).send({ erro: 'texto' });
+      const r = options.appChat?.send({ nick: conta.nick, texto, ip: request.ip });
+      if (!r) return reply.code(503).send({ erro: 'desligado' });
+      if (!r.ok) return reply.code({ devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[r.erro]).send({ erro: r.erro });
+      return reply.header('Cache-Control', 'no-store').send({ mensagem: r.mensagem });
+    });
+    // 📷 imagens no chat: guarda a imagem e manda no chat a marca [img:id]
+    app.post('/app-chat/imagem', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const imgs = options.appImagens;
+      if (!imgs) return reply.code(503).send({ erro: 'desligado' });
+      const b = corpo(request.body);
+      const sala = b?.sala;
+      if (!b || !AppVoz.salaValida(sala)) return reply.code(400).send({ erro: 'sala' });
+      if (sala !== 'geral' && !priv.nomeSeMembro(Number(sala.slice(1)), conta)) return reply.code(404).send({ erro: 'grupo' });
+      const g = imgs.guardar({ sala, nick: conta.nick, tipo: b.tipo, dados: b.dados });
+      if (!g.ok) return reply.code(g.erro === 'devagar' ? 429 : 400).send({ erro: g.erro });
+      if (sala === 'geral') {
+        const chat = options.appChat;
+        const r = chat ? chat.send({ nick: conta.nick, texto: marcaImagem(g.id), ip: request.ip }) : null;
+        if (!r || !r.ok) {
+          imgs.apagar(g.id);
+          const erro = r && !r.ok ? r.erro : 'desligado';
+          return reply.code({ devagar: 429, bloqueado: 403, desligado: 503, nick: 400, texto: 400 }[erro]).send({ erro });
+        }
+        return reply.header('Cache-Control', 'no-store').send({ mensagem: r.mensagem });
+      }
+      const r = priv.enviar(conta, Number(sala.slice(1)), marcaImagem(g.id));
+      if (!r.ok) imgs.apagar(g.id);
+      return responder(reply, r);
+    });
+    app.get('/app-chat/imagem/:img', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const img = options.appImagens?.ler((request.params as { img?: string }).img);
+      if (!img || (img.sala !== 'geral' && !priv.nomeSeMembro(Number(img.sala.slice(1)), conta))) return reply.code(404).send({ erro: 'imagem' });
+      return reply.header('Cache-Control', 'no-store').send({ tipo: img.tipo, dados: img.dados });
+    });
+    // 🎙 ingresso de uso único para a janelinha de voz entrar com o nick do jogo
+    app.post('/app-chat/voz/ticket', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      if (!options.appVoz) return reply.code(503).send({ erro: 'desligado' });
+      const b = corpo(request.body);
+      const sala = b?.sala;
+      if (!AppVoz.salaValida(sala)) return reply.code(400).send({ erro: 'sala' });
+      if (sala !== 'geral' && !priv.nomeSeMembro(Number(sala.slice(1)), conta)) return reply.code(404).send({ erro: 'grupo' });
+      return reply.header('Cache-Control', 'no-store').send({ ticket: options.appVoz.ticket(conta.nick, sala) });
+    });
+    app.get('/app-chat/grupos', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const grupos = await priv.grupos(conta);
+      const voz = options.appVoz;
+      return reply.header('Cache-Control', 'no-store').send({ grupos: voz ? grupos.map((g) => ({ ...g, vozApp: voz.resumo(`g${g.id}`) })) : grupos });
+    });
+    app.post('/app-chat/grupos', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, await priv.criar(conta, b.nome));
+    });
+    app.post('/app-chat/grupos/:id/convidar', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, await priv.convidar(conta, idDo(request), b.nick));
+    });
+    app.post('/app-chat/grupos/:id/sair', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      return responder(reply, await priv.sair(conta, idDo(request)));
+    });
+    app.get('/app-chat/grupos/:id/mensagens', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const desde = Number((request.query as { desde?: string }).desde ?? 0);
+      const r = priv.mensagens(conta, idDo(request), desde);
+      if (r.ok && options.appFotos) return responder(reply, { ok: true, mensagens: await options.appFotos.anexar(r.mensagens) });
+      return responder(reply, r);
+    });
+    app.post('/app-chat/grupos/:id/enviar', async (request, reply) => {
+      const conta = quem(request);
+      if (!conta) return reply.code(401).send({ erro: 'nao_vinculado' });
+      const b = corpo(request.body);
+      if (!b) return reply.code(400).send({ erro: 'json' });
+      return responder(reply, priv.enviar(conta, idDo(request), b.texto));
+    });
+  }
 
   // --- Site → Discord ---
   app.post('/webhooks/site', async (request, reply) => {
@@ -326,7 +579,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     return html(reply, renderSettings({ settings, directory: data, csrf: csrfFor(request), botOnline: options.isDiscordReady(), ...state }), code);
   };
 
-  app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin())));
+  app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin(undefined, settings.get('panel_name')))));
 
   // Conversas dos tickets fechados: só com sessão no painel (o canal de log já não leva o HTML).
   const transcriptsDir = options.transcriptsDir ?? join('data', 'transcripts');
@@ -335,7 +588,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     let files: string[] = [];
     try { files = readdirSync(transcriptsDir).filter((f) => TRANSCRIPT_NAME.test(f)); } catch { /* ainda não há nenhum */ }
     files.sort((a, b) => Number(b.match(/\d+/)![0]) - Number(a.match(/\d+/)![0]));
-    return html(reply, renderTranscriptList(files));
+    return html(reply, renderTranscriptList(files, settings.get('panel_name')));
   });
   app.get('/admin/transcripts/:file', async (request, reply) => {
     if (!authed(request)) return reply.redirect('/admin/login', 303);
@@ -352,13 +605,13 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     const now = Date.now();
     const entry = loginFails.get(request.ip);
     if (entry && now - entry.first < LOGIN_WINDOW_MS && entry.count >= LOGIN_MAX_FAILS) {
-      return html(reply, renderLogin('Demasiadas tentativas. Tenta novamente daqui a 15 minutos.'), 429);
+      return html(reply, renderLogin('Demasiadas tentativas. Tenta novamente daqui a 15 minutos.', settings.get('panel_name')), 429);
     }
     const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
     if (!safeEqual(sha256(form.get('password') ?? ''), sha256(options.adminPassword))) {
       const fresh = !entry || now - entry.first >= LOGIN_WINDOW_MS;
       loginFails.set(request.ip, fresh ? { count: 1, first: now } : { count: entry.count + 1, first: entry.first });
-      return html(reply, renderLogin('Palavra-passe incorreta.'), 401);
+      return html(reply, renderLogin('Palavra-passe incorreta.', settings.get('panel_name')), 401);
     }
     loginFails.delete(request.ip);
     void reply.header('Set-Cookie', `${COOKIE}=${createSession(options.sessionSecret, now)}; ${cookieAttrs}; Max-Age=${SESSION_MS / 1000}`);
@@ -372,7 +625,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     }
     const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
     if (!safeEqual(form.get('csrf') ?? '', csrfFor(request))) {
-      await html(reply, renderLogin('A sessão expirou. Entra novamente.'), 403);
+      await html(reply, renderLogin('A sessão expirou. Entra novamente.', settings.get('panel_name')), 403);
       return null;
     }
     return form;
@@ -446,6 +699,23 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     // Se algum canal falhar, o rascunho fica só com esses canais marcados (para tentar de novo sem repetir os outros).
     const failed = results.filter((r) => !r.ok).map((r) => r.channelId);
     return showPanel(request, reply, { announce: { results, draft: failed.length ? { ...input, channelIds: failed } : undefined } });
+  });
+
+  app.post('/admin/atualizacao', async (request, reply) => {
+    const form = await guard(request, reply);
+    if (!form) return reply;
+    if (!options.enviarAtualizacao) return showPanel(request, reply, { atualizacao: { ok: false, erro: 'não está disponível neste bot.' } }, 503);
+    const texto = String(form.get('mensagem') ?? '').trim().slice(0, 1000) || null;
+    let r: { ok: true; url: string } | { ok: false; erro: string };
+    try {
+      r = await options.enviarAtualizacao(texto);
+    } catch (err) {
+      r = { ok: false, erro: err instanceof Error ? err.message : String(err) };
+    }
+    console.info(`[painel] aviso de atualização: ${r.ok ? r.url : `erro: ${r.erro}`}`);
+    await audit.log('Aviso de atualização pelo painel', r.ok ? 'success' : 'warning', [['Resultado', r.ok ? r.url : r.erro]]).catch(() => undefined);
+    // sempre 200: um código de erro faz o ShardCloud trocar a página pela dele e esconde o motivo
+    return showPanel(request, reply, { atualizacao: r });
   });
 
   app.post('/admin/panels/sync', async (request, reply) => {

@@ -3,6 +3,29 @@ import type { Env } from './env.js';
 
 export const commands = [
   new SlashCommandBuilder()
+    .setName('vincular').setDescription('Ligar o čøbřǎ ťööłs (chats privados) à sua conta do Discord')
+    .setContexts(InteractionContextType.Guild)
+    .addStringOption((o) => o.setName('codigo').setDescription('O código que aparece no 💬 Chat do jogo').setRequired(true).setMinLength(6).setMaxLength(6)),
+  new SlashCommandBuilder()
+    .setName('meunick').setDescription('Escolher o seu nick do Habblet: o bot troca o seu apelido e dá o cargo de membro')
+    .setContexts(InteractionContextType.Guild)
+    .addStringOption((o) => o.setName('nick').setDescription('Seu nick no Habblet').setRequired(true).setMinLength(2).setMaxLength(32)),
+  new SlashCommandBuilder()
+    .setName('darnick').setDescription('Dar o nick do Habblet a um membro: troca o apelido e dá o cargo de membro (staff)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames)
+    .setContexts(InteractionContextType.Guild)
+    .addUserOption((o) => o.setName('membro').setDescription('Membro').setRequired(true))
+    .addStringOption((o) => o.setName('nick').setDescription('Nick dele no Habblet').setRequired(true).setMinLength(2).setMaxLength(32)),
+  new SlashCommandBuilder()
+    .setName('atualizacao').setDescription('Postar no canal de atualizações os links para atualizar os scripts (staff)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setContexts(InteractionContextType.Guild)
+    .addStringOption((o) => o.setName('mensagem').setDescription('O que mudou (opcional)').setMaxLength(1000)),
+  new SlashCommandBuilder()
+    .setName('atualizar-nicks').setDescription('Pôr o apelido e o cargo em todos que já escolheram o nick (staff)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames)
+    .setContexts(InteractionContextType.Guild),
+  new SlashCommandBuilder()
     .setName('anuncio').setDescription('Criar uma publicação oficial através do bot')
     .addChannelOption((o) => o.setName('canal').setDescription('Canal onde será publicado').setRequired(true)
       .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))

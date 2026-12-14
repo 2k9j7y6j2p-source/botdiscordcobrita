@@ -6,6 +6,7 @@ import type { Env } from './env.js';
 import type { HabbletClient } from './integrations/habblet.js';
 import type { ClienteVisao } from './integrations/roomVision.js';
 import type { ReconhecerIcones } from './features/inventoryWorker.js';
+import type { AppPrivate } from './features/appPrivate.js';
 import type { RareProvider } from './integrations/localRares.js';
 import type { RareCatalog, SiteApi } from './integrations/site.js';
 import { safeUrl } from './lib/format.js';
@@ -26,6 +27,8 @@ export interface AppContext {
   visao?: ClienteVisao | null;
   /** Comparação dos quadrados do inventário com os ícones oficiais (dicas para a IA). */
   icones?: ReconhecerIcones | null;
+  /** Chats privados do app (vinculação pelo /vincular). */
+  appPrivate?: AppPrivate | null;
 }
 
 export async function getGuild(ctx: AppContext): Promise<Guild> {

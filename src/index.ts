@@ -1,3 +1,8 @@
+import { aplicarNicks, textoNicks } from './features/meuNick.js';
+import { AppFotos } from './features/appFotos.js';
+import { AppVoz } from './features/appVoz.js';
+import { AppImagens } from './features/appImagens.js';
+import { enviarAtualizacao } from './features/atualizacao.js';
 import { ChannelType, Client, Events, GatewayIntentBits } from 'discord.js';
 import { AuditLog } from './audit.js';
 import { registerCommands } from './commands.js';
@@ -18,6 +23,8 @@ import { logMemberMovement } from './features/moderation.js';
 import { syncSiteRankings, syncTeamRanking } from './features/rankings.js';
 import { handleMemberJoin } from './features/welcome.js';
 import { buildServer } from './http/server.js';
+import { AppChat, appChatVoiceReader, mirrorAppChat, parseBannedNicks } from './features/appChat.js';
+import { AppPrivate, privateDiscord } from './features/appPrivate.js';
 import type { DirectoryData } from './http/views.js';
 import { handleInteraction } from './interactions.js';
 import { HabbletClient } from './integrations/habblet.js';
@@ -56,7 +63,7 @@ async function main(): Promise<void> {
   const ajustes = aplicarAjustesOficiais(db, settings, env.DISCORD_GUILD_ID);
   if (ajustes.length) console.info(`Ajustes do servidor oficial aplicados: ${ajustes.join(', ')}`);
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates],
   });
   const site = env.SITE_API_URL ? new HttpSiteApi(env.SITE_API_URL, env.SITE_API_KEY) : null;
   const rares = env.RARES_SOURCE === 'site' ? site : new LocalRareSource(env.RARES_FILE, env.RARES_IMAGE_URL, env.RARES_IMAGE_DIR);
@@ -96,8 +103,33 @@ async function main(): Promise<void> {
     return tick;
   };
 
+  const appChat = new AppChat(db, {
+    enabled: () => settings.flag('app_chat_enabled'),
+    bannedNicks: () => parseBannedNicks(settings.get('app_chat_banned_nicks')),
+    mirror: (message) => mirrorAppChat(ctx, message),
+    onError: (err) => void ctx.audit.error('app-chat', 'Falha ao copiar uma mensagem do chat do app para o Discord', err),
+  });
+
+  const appPrivate = new AppPrivate(db, privateDiscord(ctx));
+  ctx.appPrivate = appPrivate;
+  const appFotos = new AppFotos(db, {
+    avatarUrl: async (id) => {
+      const guild = await client.guilds.fetch(env.DISCORD_GUILD_ID).catch(() => null);
+      const member = guild ? await guild.members.fetch(id).catch(() => null) : null;
+      const user = member ? null : await client.users.fetch(id).catch(() => null);
+      const quem = member ?? user;
+      return quem ? quem.displayAvatarURL({ extension: 'png', size: 32, forceStatic: true }) : null;
+    },
+    baixar: async (url) => {
+      const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+    },
+  });
+
   const server = buildServer({
-    db, settings,
+    db, settings, appChat, appPrivate, appFotos, appVoz: new AppVoz(), appImagens: new AppImagens(db),
+    enviarAtualizacao: (texto) => enviarAtualizacao(ctx, texto),
+    appChatVoice: appChatVoiceReader(ctx),
     audit: ctx.audit,
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
@@ -123,6 +155,7 @@ async function main(): Promise<void> {
         for (const c of channels.values()) {
           if (c?.type === ChannelType.GuildCategory) list.push({ id: c.id, name: c.name, type: 'category' });
           else if (c?.type === ChannelType.GuildText || c?.type === ChannelType.GuildAnnouncement) list.push({ id: c.id, name: c.name, type: 'text', parentId: c.parentId });
+          else if (c?.type === ChannelType.GuildVoice || c?.type === ChannelType.GuildStageVoice) list.push({ id: c.id, name: c.name, type: 'voice', parentId: c.parentId });
         }
         list.sort((a, b) => a.name.localeCompare(b.name, 'pt'));
         return {
@@ -146,6 +179,13 @@ async function main(): Promise<void> {
       if (env.REGISTER_COMMANDS) await guarded('commands', 'Falha ao registar os comandos', () => registerCommands(env));
       else console.info('Modo silencioso: comandos não registados neste servidor.');
       await guarded('panels', 'Falha ao publicar as mensagens fixas', () => syncPanels(ctx));
+      if (ctx.settings.flag('meunick_enabled')) {
+        await guarded('meunick-sync', 'Falha ao repor os apelidos do /meunick', async () => {
+          const guild = await client.guilds.fetch(env.DISCORD_GUILD_ID);
+          const r = await aplicarNicks(ctx, guild);
+          if (r.total) console.info(`/meunick: ${textoNicks(r).replace(/\n/g, ' ')}`);
+        });
+      }
       const rares = every(RARES_SYNC_MS, 'site-sync', 'Falha ao sincronizar os possíveis raros', () => syncPossibleRares(ctx));
       const news = every(NEWS_SYNC_MS, 'habblet-news', 'Falha ao consultar as notícias do Habblet', () => syncNews(ctx));
       const xClient = env.X_BEARER_TOKEN ? new XClient(env.X_BEARER_TOKEN) : null;
