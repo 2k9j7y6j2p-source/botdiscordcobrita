@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ function setup() {
   const audit = { log: vi.fn(async () => undefined), error: vi.fn(async () => undefined) };
   const onSiteEvent = vi.fn(async () => undefined);
   const onSettingsChanged = vi.fn(async () => undefined);
+  const transcriptsDir = mkdtempSync(join(tmpdir(), 'painel-transcripts-'));
   const enviarAtualizacao = vi.fn(async (_texto: string | null): Promise<{ ok: true; url: string } | { ok: false; erro: string }> => ({ ok: true, url: 'https://discord.com/channels/1/2/3' }));
   const announce = vi.fn(async (input: { channelIds: string[] }) => input.channelIds.map((channelId) => ({ channelId, ok: true, url: `https://discord.com/channels/g/${channelId}/1` })));
   const app = buildServer({
@@ -30,10 +31,11 @@ function setup() {
     isDiscordReady: () => true, onSiteEvent, onSettingsChanged,
     directory: { load: async () => directoryData },
     uploadsDir: mkdtempSync(join(tmpdir(), 'painel-uploads-')),
+    transcriptsDir,
     announce,
     enviarAtualizacao,
   });
-  return { app, db, settings, audit, onSiteEvent, onSettingsChanged, announce, enviarAtualizacao };
+  return { app, db, settings, audit, onSiteEvent, onSettingsChanged, announce, enviarAtualizacao, transcriptsDir };
 }
 
 let t: ReturnType<typeof setup>;
@@ -221,6 +223,23 @@ describe('imagens do painel', () => {
     expect(page.body).not.toMatch(/src="https?:/);
     expect(page.headers['content-security-policy']).toContain("script-src 'self'");
     expect((await t.app.inject({ url: '/admin/painel.js' })).statusCode).toBe(200);
+  });
+});
+
+describe('transcripts dos tickets no painel', () => {
+  it('só abrem com sessão e não servem outros ficheiros', async () => {
+    writeFileSync(join(t.transcriptsDir, 'ticket-0007.html'), '<p>conversa secreta</p>');
+    const semSessao = await t.app.inject({ url: '/admin/transcripts/ticket-0007.html' });
+    expect(semSessao.statusCode).toBe(303);
+    expect(semSessao.body).not.toContain('conversa secreta');
+    const { cookie } = await login();
+    const lista = await t.app.inject({ url: '/admin/transcripts', headers: { cookie } });
+    expect(lista.body).toContain('href="/admin/transcripts/ticket-0007.html"');
+    const aberto = await t.app.inject({ url: '/admin/transcripts/ticket-0007.html', headers: { cookie } });
+    expect(aberto.statusCode).toBe(200);
+    expect(aberto.body).toContain('conversa secreta');
+    expect(aberto.headers['content-security-policy']).toContain("script-src 'self'");
+    expect((await t.app.inject({ url: '/admin/transcripts/..%2Fbot.sqlite', headers: { cookie } })).statusCode).toBe(404);
   });
 });
 

@@ -278,6 +278,18 @@ ${error ? `<p class="banner bad" role="alert">${e(error)}</p>` : ''}
 </form></section></main>`);
 }
 
+/** Lista das conversas dos tickets fechados, guardadas no bot (abre cada uma no próprio painel). */
+export function renderTranscriptList(files: string[], nome = 'Império Habblet'): string {
+  const items = files.map((f) => `<li><a href="/admin/transcripts/${encodeURIComponent(f)}">Ticket #${e(f.replace(/^ticket-|\.html$/g, ''))}</a></li>`).join('');
+  return page(`Transcripts · ${nome}`, `<main class="login"><section class="card">
+${brand(nome)}
+<h2>Transcripts dos tickets</h2>
+<p class="help">A conversa de cada ticket fechado. Só abre aqui, com a senha do painel.</p>
+${items ? `<ul>${items}</ul>` : '<p class="help">Ainda não há tickets fechados guardados.</p>'}
+<p><a href="/admin">← Voltar ao painel</a></p>
+</section></main>`);
+}
+
 function options(list: { id: string; name: string }[], current: string, prefix = ''): string {
   const known = list.some((o) => o.id === current);
   return [
@@ -401,7 +413,7 @@ ${logout}
 
   const statusCard = `<div class="status${online ? '' : ' off'}"><b><span class="dot"></span>${online ? 'Bot Online' : 'Bot offline'}</b><p>${online ? 'Tudo a funcionar perfeitamente!' : 'O bot não está ligado ao Discord.'}</p></div>`;
   const nav = `<nav class="nav" aria-label="Secções">${TABS.map((t, i) => `<a href="#${t.id}" data-tab-link="${t.id}"${i === 0 ? ' class="on" aria-current="page"' : ''}>${t.icon}<span>${e(t.label)}</span></a>`).join('')}</nav>`;
-  const side = `<aside class="side">${brand(get('panel_name'))}${nav}${statusCard}</aside>`;
+  const side = `<aside class="side">${brand(get('panel_name'))}${nav}<p class="help" style="margin:0 12px"><a href="/admin/transcripts">📄 Transcripts dos tickets</a></p>${statusCard}</aside>`;
 
   if (view.loadError) {
     return page(`Painel do bot · ${get('panel_name')}`, `<div class="app">${side}<main class="main">${top}<p class="banner bad" role="alert">O bot não conseguiu ler os canais e cargos do Discord. Confirme se está ligado e tente novamente.</p></main></div>`);

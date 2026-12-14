@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags, OverwriteType,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags, OverwriteType,
   ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
   type ButtonInteraction, type GuildMember, type ModalSubmitInteraction, type DMChannel, type GuildBasedChannel, type NonThreadGuildBasedChannel, type OverwriteResolvable,
   type StringSelectMenuInteraction,
@@ -334,13 +334,12 @@ export async function archiveTicket(ctx: AppContext, id: number, closer: TicketC
       { name: 'Fechado em', value: discordDate(closedAt), inline: true },
       { name: 'Mensagens / anexos', value: `${messages.length} / ${links}`, inline: true },
       { name: 'Staff que participou', value: clip(staff.join(', ') || '—', 1024) },
+      // O HTML da conversa não vai para o canal (quem vê o log podia abri-lo): fica guardado no bot e
+      // abre-se só no painel de administração, que pede a palavra-passe.
+      { name: 'Conversa completa', value: dataDir ? `Guardada no bot. Abra no painel em **Transcripts** → \`${fileName}\`.` : 'Não guardada (base de dados em memória).' },
     );
-    // Só se elimina o canal depois de o transcript estar publicado, para nunca se perder a conversa.
-    await transcriptChannel.send({
-      embeds: [embed],
-      files: [new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: fileName })],
-      allowedMentions: { parse: [] },
-    });
+    // Só se elimina o canal depois de o transcript estar registado, para nunca se perder a conversa.
+    await transcriptChannel.send({ embeds: [embed], allowedMentions: { parse: [] } });
 
     ctx.db.prepare(`UPDATE tickets SET status = 'closed', closed_at = ?, closed_by = ? WHERE id = ?`).run(closedAt, interaction.user.id, id);
     await ctx.audit.log('Ticket encerrado', 'neutral', [
