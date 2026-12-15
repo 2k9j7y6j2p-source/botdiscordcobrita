@@ -195,6 +195,8 @@ CREATE TABLE IF NOT EXISTS app_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, nom
 CREATE TABLE IF NOT EXISTS app_group_members (group_id INTEGER NOT NULL, discord_id TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (group_id, discord_id));
 CREATE TABLE IF NOT EXISTS app_group_msgs (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL, nick TEXT NOT NULL, texto TEXT NOT NULL, em INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS app_voice_ids (ident TEXT PRIMARY KEY, discord_id TEXT NOT NULL);
+-- VIP do app: chave = nick em minúsculas, sem o @ da frente; ate = 0 é sem prazo.
+CREATE TABLE IF NOT EXISTS app_vip (chave TEXT PRIMARY KEY, nick TEXT NOT NULL, ate INTEGER NOT NULL, em INTEGER NOT NULL);
 `;
 
 export function openDb(path: string): Db {

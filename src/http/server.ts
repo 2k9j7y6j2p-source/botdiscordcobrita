@@ -7,6 +7,7 @@ import type { AuditLog } from '../audit.js';
 import type { PanelAnnouncement, PanelAnnouncementResult } from '../features/announcements.js';
 import type { AppChat, AppChatVoice } from '../features/appChat.js';
 import type { AppPrivate, PrivErro } from '../features/appPrivate.js';
+import type { AppVip, VipErro } from '../features/appVip.js';
 import type { AppFotos } from '../features/appFotos.js';
 import { AppVoz } from '../features/appVoz.js';
 import { marcaImagem, type AppImagens } from '../features/appImagens.js';
@@ -57,6 +58,8 @@ export interface ServerOptions {
   appChatVoice?: () => Promise<AppChatVoice | null>;
   /** Chats privados do app (quem vinculou pelo /vincular). */
   appPrivate?: AppPrivate;
+  /** 👑 VIP do app: a lista e quem pode mudar. */
+  appVip?: AppVip;
   appFotos?: AppFotos;
   appVoz?: AppVoz;
   appImagens?: AppImagens;
@@ -385,6 +388,40 @@ export function buildServer(options: ServerOptions): FastifyInstance {
       if (r.ok) { const { ok: _ok, ...resto } = r; return reply.send(resto); }
       return reply.code(PRIV_CODES[r.erro]).send({ erro: r.erro });
     };
+
+    // 👑 VIP. Quem chama é o script ou a extensão do Chrome (de outro endereço), por isso leva CORS. Não usa cookies.
+    if (options.appVip) {
+      const vip = options.appVip;
+      const VIP_CODES: Record<VipErro, number> = { nao_vinculado: 401, nao_dono: 403, nick: 400, dias: 400, cheio: 409, lista: 502 };
+      const cors = (reply: FastifyReply) => reply.header('Access-Control-Allow-Origin', '*').header('Access-Control-Allow-Headers', 'content-type, x-app-token')
+        .header('Access-Control-Allow-Methods', 'GET, POST').header('Cache-Control', 'no-store');
+      const admin = () => ({ vips: vip.lista() });
+      app.options('/app-chat/vip', async (_request, reply) => cors(reply).code(204).send());
+      app.options('/app-chat/vip/:acao', async (_request, reply) => cors(reply).code(204).send());
+      app.get('/app-chat/vip', async (_request, reply) => cors(reply).send({ v: 1, vips: vip.publico() }));
+      app.post('/app-chat/vip/codigo', async (request, reply) => {
+        void cors(reply);
+        const b = corpo(request.body);
+        if (!b) return reply.code(400).send({ erro: 'json' });
+        return responder(reply, priv.pedirCodigo({ nick: b.nick, token: request.headers['x-app-token'], ip: request.ip }));
+      });
+      app.get('/app-chat/vip/admin', async (request, reply) => {
+        void cors(reply);
+        const erro = await vip.barrado(quem(request));
+        return erro ? reply.code(VIP_CODES[erro]).send({ erro }) : reply.send(admin());
+      });
+      app.post('/app-chat/vip/admin', async (request, reply) => {
+        void cors(reply);
+        const erro = await vip.barrado(quem(request));
+        if (erro) return reply.code(VIP_CODES[erro]).send({ erro });
+        const b = corpo(request.body);
+        if (!b) return reply.code(400).send({ erro: 'json' });
+        const r = b.acao === 'dar' ? vip.dar(b.nick, b.dias) : b.acao === 'tirar' ? vip.tirar(b.nick) : b.acao === 'importar' ? await vip.importar() : null;
+        if (!r) return reply.code(400).send({ erro: 'acao' });
+        if (!r.ok) return reply.code(VIP_CODES[r.erro]).send({ erro: r.erro });
+        return reply.send({ ...admin(), ...('novos' in r ? { novos: r.novos } : {}) });
+      });
+    }
 
     app.post('/app-chat/conta/codigo', async (request, reply) => {
       const b = corpo(request.body);

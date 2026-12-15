@@ -25,6 +25,7 @@ import { handleMemberJoin } from './features/welcome.js';
 import { buildServer } from './http/server.js';
 import { AppChat, appChatVoiceReader, mirrorAppChat, parseBannedNicks } from './features/appChat.js';
 import { AppPrivate, privateDiscord } from './features/appPrivate.js';
+import { AppVip, vipAntigos } from './features/appVip.js';
 import type { DirectoryData } from './http/views.js';
 import { handleInteraction } from './interactions.js';
 import { HabbletClient } from './integrations/habblet.js';
@@ -127,7 +128,8 @@ async function main(): Promise<void> {
   });
 
   const server = buildServer({
-    db, settings, appChat, appPrivate, appFotos, appVoz: new AppVoz(), appImagens: new AppImagens(db),
+    db, settings, appChat, appPrivate, appFotos,
+    appVip: new AppVip(db, async (id) => (await getGuild(ctx)).ownerId === id, vipAntigos), appVoz: new AppVoz(), appImagens: new AppImagens(db),
     enviarAtualizacao: (texto) => enviarAtualizacao(ctx, texto),
     appChatVoice: appChatVoiceReader(ctx),
     audit: ctx.audit,
