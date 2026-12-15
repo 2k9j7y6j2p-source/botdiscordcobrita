@@ -579,7 +579,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     return html(reply, renderSettings({ settings, directory: data, csrf: csrfFor(request), botOnline: options.isDiscordReady(), ...state }), code);
   };
 
-  app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin(undefined, settings.get('panel_name')))));
+  app.get('/admin/login', async (request, reply) => (authed(request) ? reply.redirect('/admin', 303) : html(reply, renderLogin())));
 
   // Conversas dos tickets fechados: só com sessão no painel (o canal de log já não leva o HTML).
   const transcriptsDir = options.transcriptsDir ?? join('data', 'transcripts');
@@ -605,13 +605,13 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     const now = Date.now();
     const entry = loginFails.get(request.ip);
     if (entry && now - entry.first < LOGIN_WINDOW_MS && entry.count >= LOGIN_MAX_FAILS) {
-      return html(reply, renderLogin('Demasiadas tentativas. Tenta novamente daqui a 15 minutos.', settings.get('panel_name')), 429);
+      return html(reply, renderLogin('Demasiadas tentativas. Tenta novamente daqui a 15 minutos.'), 429);
     }
     const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
     if (!safeEqual(sha256(form.get('password') ?? ''), sha256(options.adminPassword))) {
       const fresh = !entry || now - entry.first >= LOGIN_WINDOW_MS;
       loginFails.set(request.ip, fresh ? { count: 1, first: now } : { count: entry.count + 1, first: entry.first });
-      return html(reply, renderLogin('Palavra-passe incorreta.', settings.get('panel_name')), 401);
+      return html(reply, renderLogin('Palavra-passe incorreta.'), 401);
     }
     loginFails.delete(request.ip);
     void reply.header('Set-Cookie', `${COOKIE}=${createSession(options.sessionSecret, now)}; ${cookieAttrs}; Max-Age=${SESSION_MS / 1000}`);
@@ -625,7 +625,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     }
     const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
     if (!safeEqual(form.get('csrf') ?? '', csrfFor(request))) {
-      await html(reply, renderLogin('A sessão expirou. Entra novamente.', settings.get('panel_name')), 403);
+      await html(reply, renderLogin('A sessão expirou. Entra novamente.'), 403);
       return null;
     }
     return form;

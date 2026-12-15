@@ -116,14 +116,21 @@ describe('painel: botão do aviso de atualização', () => {
 import { renderLogin } from '../src/http/views.js';
 
 describe('painel: nome configurável', () => {
-  it('usa o Nome do painel no título, no topo e no login', () => {
+  it('usa o Nome do painel no título e no topo', () => {
     const db = openDb(':memory:');
     const settings = new Settings(db);
     settings.setMany({ panel_name: 'čøbřǎ ťööłs' });
     const h = renderSettings({ settings, directory: { channels: [], roles: [] }, csrf: 'x' });
     expect(h).toContain('<title>Painel do bot · čøbřǎ ťööłs</title>');
     expect(h).toContain('<b>čøbřǎ</b><span>ťööłs</span>');
-    expect(renderLogin(undefined, 'čøbřǎ ťööłs')).toContain('<b>čøbřǎ</b><span>ťööłs</span>');
-    expect(renderLogin()).toContain('<b>Império</b><span>Habblet</span>');
+  });
+
+  it('a entrada mostra só Cobrabots, sem o logótipo', () => {
+    const h = renderLogin('Palavra-passe incorreta.');
+    expect(h).toContain('<title>Painel do bot · Cobrabots</title>');
+    expect(h).toContain('<b>Cobrabots</b>');
+    expect(h).toContain('Palavra-passe incorreta.');
+    expect(h).not.toContain('logo.jpg');
+    expect(h).not.toContain('Império');
   });
 });

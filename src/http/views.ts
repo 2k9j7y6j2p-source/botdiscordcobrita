@@ -258,8 +258,8 @@ const SCRIPT = `<script src="/admin/painel.js?v=${V}" defer></script>`;
 // Aplica o tema guardado antes de desenhar a página (evita o "piscar" claro/escuro).
 const THEME_BOOT = `<script src="/admin/tema.js?v=${V}"></script>`;
 
-function page(title: string, body: string): string {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><link rel="icon" href="${LOGO_URL}">${THEME_BOOT}<style>${CSS}</style></head><body>${body}${SCRIPT}</body></html>`;
+function page(title: string, body: string, icone = `<link rel="icon" href="${LOGO_URL}">`): string {
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title>${icone}${THEME_BOOT}<style>${CSS}</style></head><body>${body}${SCRIPT}</body></html>`;
 }
 
 function brand(nome = 'Império Habblet'): string {
@@ -267,15 +267,16 @@ function brand(nome = 'Império Habblet'): string {
   return `<div class="brand"><img src="${LOGO_URL}" alt=""><b>${e(a ?? '')}</b><span>${e(resto.join(' '))}</span></div>`;
 }
 
-export function renderLogin(error?: string, nome = 'Império Habblet'): string {
-  return page(`Painel do bot · ${nome}`, `<main class="login"><section class="card">
-${brand(nome)}
+/** Página de entrada: só o nome Cobrabots, sem logótipo (nem no ícone da aba). O resto do painel usa o "Nome do painel". */
+export function renderLogin(error?: string): string {
+  return page('Painel do bot · Cobrabots', `<main class="login"><section class="card">
+<div class="brand"><b>Cobrabots</b></div>
 ${error ? `<p class="banner bad" role="alert">${e(error)}</p>` : ''}
 <form method="post" action="/admin/login">
 <label for="password">Senha do painel</label>
 <input id="password" type="password" name="password" autocomplete="current-password" required autofocus>
 <button class="btn primary" type="submit">Entrar</button>
-</form></section></main>`);
+</form></section></main>`, '');
 }
 
 /** Lista das conversas dos tickets fechados, guardadas no bot (abre cada uma no próprio painel). */
