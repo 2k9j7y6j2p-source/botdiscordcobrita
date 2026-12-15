@@ -94,9 +94,13 @@ export class AppVip {
   }
 }
 
-/** A lista antiga, do repositório do app (o endereço é fixo). */
+/** A lista antiga, do repositório do app (endereços fixos: o nome novo e o de antes da mudança). */
 export async function vipAntigos(): Promise<unknown> {
-  const r = await fetch('https://raw.githubusercontent.com/2k9j7y6j2p-source/CobraTools/main/vip-users.json', { signal: AbortSignal.timeout(10_000) });
-  if (!r.ok) throw new Error(`vip-users.json: HTTP ${r.status}`);
-  return r.json();
+  let status = 0;
+  for (const repo of ['CobraTools', 'copiador-de-quarto']) {
+    const r = await fetch(`https://raw.githubusercontent.com/2k9j7y6j2p-source/${repo}/main/vip-users.json`, { signal: AbortSignal.timeout(10_000) });
+    if (r.ok) return r.json();
+    status = r.status;
+  }
+  throw new Error(`vip-users.json: HTTP ${status}`);
 }
