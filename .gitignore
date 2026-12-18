@@ -9,3 +9,5 @@ backups/
 painel-senha.txt
 entrega/
 painel-link.txt
+
+.DS_Store
